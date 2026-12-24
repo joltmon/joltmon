@@ -1,0 +1,14 @@
+[data-joltmon="light"] {
+  --jm-background: #FFFFFF;
+  --jm-surface: #F5F5F5;
+  --jm-ink: #000000;
+  --jm-secondary: #525252;
+  --jm-divider: #D4D4D4;
+}
+[data-joltmon="dark"] {
+  --jm-background: #000000;
+  --jm-surface: #171717;
+  --jm-ink: #FFFFFF;
+  --jm-secondary: #B3B3B3;
+  --jm-divider: #404040;
+}

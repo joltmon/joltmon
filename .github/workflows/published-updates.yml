@@ -1,0 +1,31 @@
+name: Published update check
+
+on:
+  workflow_dispatch:
+    inputs:
+      current:
+        description: "Tag and SHA-256 pins for app, installer and portable ZIP (space-separated)"
+        required: true
+        type: string
+      previous:
+        description: "Previous tag and same three pins for upgrade testing, if available"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  updates:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify published update offers and supported installed upgrades
+        env:
+          CURRENT_RELEASE: ${{ inputs.current }}
+          PREVIOUS_RELEASE: ${{ inputs.previous }}
+          joltmon_RUNNER: ${{ runner.environment }}
+        run: python -X utf8 -u .github/scripts/test_published_updates.py

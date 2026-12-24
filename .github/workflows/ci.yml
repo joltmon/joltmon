@@ -1,0 +1,78 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify toolchain and upstream notice
+        shell: pwsh
+        run: |
+          rustc -Vv
+          if (-not (Select-String -LiteralPath LICENSE -SimpleMatch 'Copyright (c) 2026 Lâm Kiều')) {
+            throw 'Missing original MIT attribution'
+          }
+
+      - name: Lint all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run Windows tests
+        run: cargo test --locked
+
+      - name: Fetch verified portable Inno Setup
+        run: ./.github/scripts/Get-InnoSetup.ps1
+
+      - name: Verify Windows installer, portable ZIP, notices and checksums
+        run: ./scripts/Stage-Release.ps1 -Compiler $env:joltmon_ISCC
+
+      - name: Rehearse manifest signing with disposable keys
+        run: ./scripts/Test-Release.ps1
+
+      - name: Test isolated installation and migration
+        run: |
+          ./scripts/Test-Installer.ps1 -Compiler $env:joltmon_ISCC -PayloadDir target/portable
+          ./scripts/Test-Installer.ps1 -Compiler $env:joltmon_ISCC -PayloadDir target/portable -PreviousProfile
+
+      - name: Verify signed updates, restart and rollback
+        run: ./scripts/Test-Update.ps1 -Compiler $env:joltmon_ISCC
+
+      - name: Exercise overlays on the hosted Explorer taskbar
+        run: cargo test --locked --offline -- --exact overlay::tests::connected_taskbars --ignored --nocapture
+
+      - name: Smoke test on a fresh standard account
+        shell: pwsh
+        env:
+          joltmon_RUNNER: ${{ runner.environment }}
+        run: ./.github/scripts/Test-FreshAccount.ps1
+
+      - name: Check portable build privacy with network speeds disabled
+        if: ${{ !cancelled() && hashFiles('target/release/joltmon.exe') != '' }}
+        shell: pwsh
+        env:
+          joltmon_RUNNER: ${{ runner.environment }}
+        run: ./.github/scripts/Test-Privacy.ps1
+
+      - name: Repeat privacy trace with default network speeds enabled
+        shell: pwsh
+        env:
+          joltmon_RUNNER: ${{ runner.environment }}
+        run: ./.github/scripts/Test-Privacy.ps1 -NetworkSpeeds
+
+      - name: Verify overlay recovery after Explorer restarts on the disposable VM
+        shell: pwsh
+        env:
+          joltmon_RUNNER: ${{ runner.environment }}
+        run: ./.github/scripts/Test-ExplorerRecovery.ps1

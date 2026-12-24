@@ -1,0 +1,16 @@
+{
+  "light": {
+    "background": "#FFFFFF",
+    "surface": "#F5F5F5",
+    "ink": "#000000",
+    "secondary": "#525252",
+    "divider": "#D4D4D4"
+  },
+  "dark": {
+    "background": "#000000",
+    "surface": "#171717",
+    "ink": "#FFFFFF",
+    "secondary": "#B3B3B3",
+    "divider": "#404040"
+  }
+}
