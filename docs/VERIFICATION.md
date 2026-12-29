@@ -323,4 +323,22 @@ d665b002f51e443f8db3032d90c984338f3e0a0cd2444434f4917701f535d0d4
 - Compare a stable workload with visible Task Manager totals. The local window was minimized and its totals were inaccessible to the standard-user test. Repeat the two-minute warmup and 15-minute controlled idle test on a laptop, a separate desktop and two active displays.
 - Use a dedicated offline session for disconnected startup. This run kept the workstation connected. Repeat physical docking, primary display changes, contrast themes, sleep, resume and AC removal on a test setup. Simulations cover only part of this matrix.
 
-The [1.0 acceptance tests](PRD.md) for saved history, agent access and extended daily use belong to later milestones.
+## Saved history verification
+
+v1.1.0 measurements on Windows 11 Home build 26300, Ryzen AI Max+ 395 (32 logical processors), AC power. The same optimized test binary ran each mode for 125 seconds after ten warmup ticks, in system → apps → off order. Other builds and tests were active. These short runs do not replace a 15-minute controlled idle test or unplugged battery measurements.
+
+| History | Machine CPU | Peak private memory | Process write operations | Bytes written |
+|---|---:|---:|---:|---:|
+| Off | 0.0125% | 8.64 MiB | 1 | 83 |
+| System | 0.0191% | 8.82 MiB | 6 | 8,355 |
+| System and apps | 0.0574% | 11.82 MiB | 22 | 41,315 |
+
+System-only recording produced zero app rows. With app consent, 20 rows were saved. The combined increase over disabled history was 0.0449 CPU percentage points and 3.18 MiB. Discharge was unavailable on AC.
+
+A separate clean build repeated the 125-second app run using `./scripts/Measure-History.ps1 -Modes apps -Seconds 125`: 0.0508% CPU, 12.42 MiB peak private memory, 18 process writes totaling 33,075 bytes and 20 saved app rows.
+
+Run `./scripts/Measure-History.ps1` with stable MSVC. It compares disabled history, system readings and system plus app peaks in sequential isolated release test processes. The 10-second warmup precedes 900 measured ticks per mode. The apps run reads real executable names into a disposable local database, checks the row count and removes the database. CPU is normalized to machine capacity; process write counters include non-disk I/O. Use `-Battery` on a discharging laptop and repeat in reverse order with fixed brightness, power mode and workload. Compare whole-machine capacity changes per second across runs. A single reading cannot isolate app energy use.
+
+Run `cargo test --release --locked accelerated_history_soak -- --ignored --nocapture` to simulate 35 days of minute batches with five apps, daily database reopens, retention changes, an integrity check and 20 timed month queries. This exercises storage independently of elapsed wall time. Both optimized runs passed. Peak database plus WAL was 25.54 MiB against the 250 MiB budget. After 30-day retention, 720 monthly system points, 50,400 system intervals and 216,000 app rows remained, and `PRAGMA integrity_check` returned `ok`. Reducing retention to one day removed older app rows. During one run alongside another soak, the 30-day report plus app ranking took 86.5 ms initially and had a 100.7 ms p95 over 20 warm queries, just above the 100 ms goal under competing storage load. The isolated query fixture produced 46.4 ms rank p95 across 20 warm runs over 216,000 app samples; a SQL `GROUP BY` comparison took 98.4 ms. Run `cargo test --release --locked month_of_app_queries_stays_fast -- --ignored --exact --nocapture` to repeat that check. The normal test suite covers migration, rollback after process exit, lock contention, storage limits, opt-out and spike selection.
+
+Unplugged battery drain, a 15-minute idle run and physical sleep, resume and docking remain hardware checks. The available laptop was on AC during storage benchmarking.

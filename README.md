@@ -55,6 +55,8 @@ Monitoring works offline under a standard Windows account. You don’t need a se
 
 Click the numbers beside the notification area to open the dashboard on that display. The graphs keep up to 60 samples in memory, so you can see whether a spike just started or has been building for a minute.
 
+Choose **History → Save history** to review [local system readings](docs/GUIDE.md#monitoring-history) after restarting. Choose 1, 7, 15 or 30 days of retention, pause recording or clear saved data from the same page. **Save app names and usage** adds sampled app peaks with separate consent. Both switches default to off.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
@@ -250,7 +252,7 @@ Here, three instances of **CanvasLab.exe** together use 7.4% CPU. joltmon groups
 
 ## Privacy and local storage
 
-joltmon keeps graphs and temperature peaks in memory. Closing the app clears them. It saves preferences in your Windows account, including display choices and pinned sensors. With the optional spike recorder off, it writes no monitoring history and sends no analytics or crash reports.
+joltmon keeps live graphs in memory and saves preferences in your Windows account. With **Save history** and **Spike recorder** off, it writes no monitoring history. It sends no analytics or crash reports.
 
 Monitoring works offline. [Read about optional GitHub requests, saved preferences and reset instructions](PRIVACY.md).
 
@@ -287,6 +289,6 @@ The [user guide](docs/GUIDE.md#upgrade-roll-back-or-remove) covers upgrades, rem
 
 ## What's coming
 
-Read the [latest release notes](https://github.com/joltmon/joltmon/releases/latest) and [installation guide](docs/PREVIEW.md) for upgrade steps and known limitations. See the [roadmap and release checklist](docs/PLAN.md) for hardware tests and packaging. Estimated battery impact, saved history, read-only local MCP access and guided troubleshooting are [longer-term plans](docs/PRD.md).
+Read the [latest release notes](https://github.com/joltmon/joltmon/releases/latest) and [installation guide](docs/PREVIEW.md) for upgrade steps and known limitations. See the [roadmap and release checklist](docs/PLAN.md) for hardware tests and packaging. Estimated battery impact, read-only local MCP access and guided troubleshooting are [longer-term plans](docs/PRD.md).
 
 [MIT license](LICENSE) · [joltmon brand kit](assets/joltmon/README.md)

@@ -1,7 +1,9 @@
-//! Native controls and a virtual report list. Sampling lives only for the Apps tab.
+//! Dashboard-themed Settings with Win32 interaction and accessibility.
 pub(crate) mod about;
+mod appearance;
 mod preferences;
 mod table;
+mod timeline;
 mod viewport;
 use crate::i18n;
 use crate::{
@@ -40,13 +42,15 @@ const SEARCH: usize = 402;
 const LIST: usize = 403;
 const STATUS: usize = 404;
 const ABOUT: u32 = 103;
-const PAGES: [u32; 5] = [0, DISPLAYS, SOURCES, APPS, ABOUT];
-fn tabs() -> [&'static str; 5] {
+const HISTORY: u32 = 104;
+const PAGES: [u32; 6] = [0, DISPLAYS, SOURCES, APPS, HISTORY, ABOUT];
+fn tabs() -> [&'static str; 6] {
     [
         tr!("&General", "&Chung"),
         tr!("&Taskbar", "&Thanh tác vụ"),
         tr!("&Sensors", "Cảm &biến"),
         tr!("&Apps", "Ứ&ng dụng"),
+        tr!("&History", "&Lịch sử"),
         tr!("A&bout", "Th&ông tin"),
     ]
 }
@@ -198,7 +202,7 @@ fn options() -> [(&'static str, &'static str); 10] {
     ]
 }
 unsafe fn add(id: usize, class: PCWSTR, s: &str, style: WINDOW_STYLE) -> Result<HWND> {
-    CreateWindowExW(
+    let h = CreateWindowExW(
         WINDOW_EX_STYLE(0),
         class,
         &HSTRING::from(s),
@@ -211,7 +215,9 @@ unsafe fn add(id: usize, class: PCWSTR, s: &str, style: WINDOW_STYLE) -> Result<
         Some(HMENU(id as *mut _)),
         None,
         None,
-    )
+    )?;
+    appearance::attach(h, class, id);
+    Ok(h)
 }
 unsafe fn init() -> Result<()> {
     for (i, text) in tabs().iter().enumerate() {
@@ -277,6 +283,8 @@ unsafe fn init() -> Result<()> {
         WS_VISIBLE | WINDOW_STYLE(0x80 /* SS_NOPREFIX */),
     )?;
     about::create()?;
+    timeline::create()?;
+    appearance::apply();
     fonts();
     localize();
     navigate(0);
@@ -293,10 +301,7 @@ fn settings_title() -> HSTRING {
 
 unsafe fn localize() {
     SESSION.with_borrow_mut(|s| s.language = Some(i18n::lang()));
-    let _ = SetWindowTextW(
-        WINDOW.get(),
-        &settings_title(),
-    );
+    let _ = SetWindowTextW(WINDOW.get(), &settings_title());
     for (i, name) in tabs().iter().enumerate() {
         label(NAV + i, name);
     }
@@ -324,6 +329,7 @@ unsafe fn fonts() {
         .chain(TITLE..=STATUS)
         .chain(preferences::controls())
         .chain(about::CONTROLS)
+        .chain(timeline::IDS)
     {
         let index = if id == TITLE {
             1
@@ -354,14 +360,15 @@ unsafe fn position_controls(r: RECT) {
         viewport::place(id, x, y, w, h);
     };
     let visible_tabs = PAGES.len() - usize::from(!enabled(APPS));
-    let step = (width + scale(8)) / visible_tabs as i32;
+    let brand = appearance::brand_width(r.right);
+    let step = (width - brand + scale(8)) / visible_tabs as i32;
     for (slot, i) in (0..PAGES.len())
         .filter(|&i| PAGES[i] != APPS || enabled(APPS))
         .enumerate()
     {
         place(
             NAV + i,
-            scale(24) + slot as i32 * step,
+            scale(24) + brand + slot as i32 * step,
             scale(18),
             step - scale(8),
             scale(36),
@@ -373,7 +380,11 @@ unsafe fn position_controls(r: RECT) {
         scale(24),
         scale(105),
         width,
-        scale(if matches!(page(), 0 | DISPLAYS) { 24 } else { 40 }),
+        scale(if matches!(page(), 0 | DISPLAYS) {
+            24
+        } else {
+            40
+        }),
     );
     let step = if r.bottom < scale(676) { 30 } else { 33 };
     for (i, row) in [
@@ -399,6 +410,7 @@ unsafe fn position_controls(r: RECT) {
     }
     preferences::layout(width, step);
     about::layout(width, r.bottom);
+    timeline::layout(width, r.bottom);
     place(SEARCH, scale(24), scale(155), width, scale(28));
     place(LIST, scale(24), scale(195), width, r.bottom - scale(277));
     let footer = scale(if page() == APPS {
@@ -463,12 +475,14 @@ unsafe fn navigate(next: u32) {
         return;
     }
     let title = match next {
+        HISTORY => tr!("Monitoring history", "Lịch sử giám sát"),
         APPS => tr!("App ranking", "Xếp hạng ứng dụng"),
         DISPLAYS => tr!("Taskbar", "Tùy chỉnh màn hình"),
         SOURCES => tr!("Hardware sensors", "Cảm biến phần cứng"),
         _ => tr!("General settings", "Cài đặt chung"),
     };
     let help=match next{
+        HISTORY=>tr!("History stays on this PC. App names are optional. Manage the separate spike recorder in General.","Lịch sử chỉ lưu trên máy này. Lưu tên ứng dụng là tùy chọn. Quản lý ghi sự kiện riêng trong Chung."),
         APPS=>tr!("Select a column to sort apps by resource use. Count shows how many instances share the same name.","Chọn một cột để xếp hạng. Số lượng cho biết số phiên bản có cùng tên."),
         DISPLAYS=>tr!("One layout and set of readings for all displays.","Dùng chung bố cục và chỉ số trên mọi màn hình."),
         SOURCES=>tr!("Choose shared sensor sources. Pinned readings stay selected even when unavailable.","Chọn chỉ số dùng trên mọi thanh tác vụ. Nguồn đã ghim vẫn được chọn khi mất dữ liệu."),
@@ -499,6 +513,7 @@ unsafe fn navigate(next: u32) {
     label(STATUS, "");
     preferences::sync();
     about::show_page(next == ABOUT);
+    timeline::show_page(next == HISTORY);
     label(SEARCH, "");
     headers();
     layout();
@@ -577,6 +592,7 @@ pub fn preferences_changed() {
             localize();
             navigate(page());
         } else {
+            appearance::apply();
             setup();
             preferences::show_page(page());
             preferences::sync();
@@ -620,7 +636,7 @@ pub(crate) fn update_available() -> bool {
 pub(crate) unsafe fn show_update_if_available() {
     if !WINDOW.get().is_invalid() && update_available() {
         navigate(ABOUT);
-        let _ = SetFocus(Some(control(NAV + 4)));
+        let _ = SetFocus(Some(control(NAV + 5)));
     }
 }
 
@@ -631,6 +647,12 @@ pub fn refresh() {
         return;
     }
     if page() == ABOUT {
+        return;
+    }
+    if page() == HISTORY {
+        unsafe {
+            timeline::refresh(false);
+        }
         return;
     }
     if page() != APPS {
@@ -681,6 +703,8 @@ unsafe fn command(h: HWND, id: usize, code: u32) {
             viewport::top();
             layout();
         }
+    } else if page() == HISTORY && timeline::IDS.contains(&id) {
+        timeline::command(id, code);
     } else if page() == ABOUT && code == BN_CLICKED && about::CONTROLS.contains(&id) {
         about::click(id);
     } else if (CHECK..CHECK + OPTIONS.len()).contains(&id) && code == BN_CLICKED {
@@ -766,12 +790,11 @@ unsafe fn notify(l: LPARAM) {
     }
 }
 
-// Preserve native focus, accessibility and pointer handling. Only the tab
-// and slider surfaces are painted here. Windows draws contrast themes.
+// Keep keyboard and screen-reader semantics on custom drawn controls.
 unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
     let id = item.hdr.idFrom;
     if item.dwDrawStage != CDDS_PREPAINT
-        || (!(NAV..NAV + PAGES.len()).contains(&id) && id != preferences::OPACITY)
+        || (id != preferences::OPACITY && !appearance::button(item.hdr.hwndFrom))
         || crate::overlay::skin::system_contrast()
     {
         return LRESULT(0);
@@ -783,9 +806,10 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
         return LRESULT(0);
     }
     let c = Canvas::new(bounds.right, bounds.bottom);
-    let bg = COLORREF(windows::Win32::Graphics::Gdi::GetSysColor(COLOR_BTNFACE));
+    let palette = appearance::palette();
+    let bg = palette.bg;
     c.fill(0, 0, c.w, c.h, bg);
-    let ink_active = rgb(23, 23, 23);
+    let ink_active = palette.accent;
     let focused = windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == item.hdr.hwndFrom
         && SendMessageW(item.hdr.hwndFrom, WM_QUERYUISTATE, None, None).0 & UISF_HIDEFOCUS as isize
             == 0;
@@ -810,7 +834,7 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
             right,
             bottom: y + r,
         };
-        c.rounded(track(c.w - scale(6)), r, rgb(199, 199, 199));
+        c.rounded(track(c.w - scale(6)), r, palette.track);
         c.rounded(track(x), r, ink);
         let circle = |r| RECT {
             left: x - r,
@@ -822,6 +846,8 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
         c.rounded(circle(r), r, ink);
         let inner = (r - scale(if focused { 4 } else { 2 })).max(1);
         c.rounded(circle(inner), inner, rgb(255, 255, 255));
+    } else if !(NAV..NAV + PAGES.len()).contains(&id) {
+        appearance::paint_button(&c, item, focused);
     } else {
         let selected = PAGES[id - NAV] == page();
         let hot = item.uItemState.contains(CDIS_HOT);
@@ -831,21 +857,13 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
             right: c.w - gap,
             bottom: c.h - gap,
         };
-        c.rounded(
-            rect(0),
-            scale(5),
-            if focused {
-                ink_active
-            } else {
-                rgb(204, 204, 204)
-            },
-        );
+        c.rounded(rect(0), scale(5), if focused { ink_active } else { bg });
         let fill = if selected {
-            rgb(224, 224, 224)
+            crate::gdi::blend(ink_active, bg, 0.14)
         } else if hot {
-            rgb(239, 239, 239)
+            palette.track
         } else {
-            rgb(252, 252, 252)
+            palette.panel
         };
         c.rounded(rect(if focused { scale(2) } else { 1 }), scale(4), fill);
         if selected {
@@ -862,16 +880,27 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
         let raw = tabs()[id - NAV];
         let label = raw.replace('&', "");
         let (w, h) = c.measure(&label);
-        let x = (c.w - w) / 2;
+        let glyph = [
+            "\u{e713}", "\u{e7f4}", "\u{e9d9}", "\u{e71d}", "\u{e81c}", "\u{e946}",
+        ][id - NAV];
+        let icon = Font::with_face(scale(15), 400, "Segoe MDL2 Assets");
+        let ink = if selected { ink_active } else { palette.text };
+        let mut x = (c.w - w) / 2;
         let y = (c.h - h) / 2;
-        c.text(x, y, &label, rgb(24, 24, 24));
-        if SendMessageW(item.hdr.hwndFrom, WM_QUERYUISTATE, None, None).0
-            & UISF_HIDEACCEL as isize == 0
+        if x > scale(20) {
+            x += scale(12);
+            c.font(&icon);
+            c.text(x - scale(24), (c.h - c.measure(glyph).1) / 2, glyph, ink);
+            c.font(&font);
+        }
+        c.text(x, y, &label, ink);
+        if SendMessageW(item.hdr.hwndFrom, WM_QUERYUISTATE, None, None).0 & UISF_HIDEACCEL as isize
+            == 0
         {
             if let Some((before, key)) = raw.split_once('&') {
                 if let Some(letter) = key.chars().next() {
                     let width = c.measure(&letter.to_string()).0;
-                    c.fill(x + c.measure(before).0, y + h - 1, width, 1, rgb(24, 24, 24));
+                    c.fill(x + c.measure(before).0, y + h - 1, width, 1, ink);
                 }
             }
         }
@@ -884,6 +913,16 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     crate::icon::handle(h, msg, w);
     match msg {
+        WM_ERASEBKGND | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX
+        | WM_CTLCOLORBTN
+            if !crate::overlay::skin::system_contrast() =>
+        {
+            return appearance::background(h, msg, w, l);
+        }
+        WM_DRAWITEM if matches!(w.0,timeline::GRAPH|timeline::DETAIL) && l.0 != 0 => {
+            timeline::draw(&*(l.0 as *const DRAWITEMSTRUCT));
+            return LRESULT(1);
+        }
         WM_DRAWITEM if w.0 == about::HERO && l.0 != 0 => {
             about::draw(&*(l.0 as *const DRAWITEMSTRUCT));
             return LRESULT(1);
@@ -913,6 +952,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE if h == WINDOW.get() => {
             viewport::keep_visible(h);
             crate::overlay::skin::invalidate();
+            appearance::apply();
             preferences::refresh();
             layout();
         }
@@ -932,6 +972,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         WM_NOTIFY if l.0 != 0 => notify(l),
         WM_DESTROY => preferences::finish_opacity(),
         WM_NCDESTROY => {
+            crate::history::with(|s| s.release_view());
             preferences::clear();
             viewport::top();
             SESSION.replace(Session::default());
@@ -942,6 +983,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         _ => return DefWindowProcW(h, msg, w, l),
     }
     LRESULT(0)
+}
+pub unsafe fn show_history() {
+    if !WINDOW.get().is_invalid() {
+        navigate(HISTORY);
+        let _ = SetFocus(Some(control(NAV + 4)));
+    }
 }
 pub unsafe fn open_for(display: u64) {
     preferences::select(display);
@@ -1053,7 +1100,8 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
         send(id, BM_CLICK, 0, 0);
     };
     assert_eq!(page(), 0);
-    click(NAV + 4);
+    timeline::exercise();
+    click(NAV + 5);
     assert_eq!(page(), ABOUT);
     about::exercise();
     click(NAV);
@@ -1110,15 +1158,17 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
     };
     send(LIST, LVM_SETITEMSTATE, 0, &item as *const _ as isize);
     assert!(selected().is_some());
-    assert!(control(NAV + 5).is_invalid());
+    assert!(control(NAV + PAGES.len()).is_invalid());
     label(SEARCH, "no_such_image_joltmon_test");
     click(NAV + 3);
     assert!(SESSION.with_borrow(|s| s.view.as_ref().is_some_and(|v| !v.search.is_empty())));
     assert_eq!(send(LIST, LVM_GETITEMCOUNT, 0, 0), 0);
     let _ = ShowWindow(WINDOW.get(), SW_MINIMIZE);
     refresh();
-    assert!(SESSION.with_borrow(|s| s.paused && s.worker.is_none()
-        && s.data.apps.is_empty() && s.rows.is_empty()));
+    assert!(SESSION.with_borrow(|s| s.paused
+        && s.worker.is_none()
+        && s.data.apps.is_empty()
+        && s.rows.is_empty()));
     assert_eq!(send(LIST, LVM_GETITEMCOUNT, 0, 0), 0);
     let _ = ShowWindow(WINDOW.get(), SW_RESTORE);
     assert!(SESSION.with_borrow(|s| !s.paused && s.worker.is_some() && s.data.sampled.is_none()));
@@ -1127,7 +1177,9 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
         std::thread::sleep(std::time::Duration::from_millis(50));
         refresh();
     }
-    assert!(SESSION.with_borrow(|s| !s.data.apps.is_empty() && s.data.apps.iter().all(|p| p.usage.cpu.is_none())));
+    assert!(SESSION.with_borrow(
+        |s| !s.data.apps.is_empty() && s.data.apps.iter().all(|p| p.usage.cpu.is_none())
+    ));
     assert_eq!(send(LIST, LVM_GETITEMCOUNT, 0, 0), 0); // search survived
     label(SEARCH, "");
     assert!(send(LIST, LVM_GETITEMCOUNT, 0, 0) > 0);
@@ -1153,9 +1205,10 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
         refresh();
     }
     assert!(SESSION.with_borrow(|s| {
-        !s.data.apps.is_empty() && s.data.apps.iter().all(|app| {
-            app.usage.cpu.is_none() && app.usage.read.is_none() && app.usage.write.is_none()
-        })
+        !s.data.apps.is_empty()
+            && s.data.apps.iter().all(|app| {
+                app.usage.cpu.is_none() && app.usage.read.is_none() && app.usage.write.is_none()
+            })
     }));
     click(NAV);
     assert!(

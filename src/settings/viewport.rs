@@ -166,6 +166,7 @@ pub(super) unsafe fn layout(position: unsafe fn(RECT)) {
         y: scale(match page() {
             DISPLAYS if side => 584,
             APPS => 366,
+            HISTORY => timeline::minimum_height(full.x-bars.x),
             SOURCES => 472,
             ABOUT => about::minimum_height(),
             DISPLAYS => 532,

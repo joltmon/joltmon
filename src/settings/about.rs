@@ -4,7 +4,7 @@ pub(crate) mod install;
 mod policy;
 mod updates;
 use super::*;
-use crate::{gdi::Canvas, overlay::skin::Palette};
+use crate::gdi::Canvas;
 use policy::{now, Policy};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use updates::Report;
@@ -74,7 +74,7 @@ pub(super) fn heading(id: usize) -> bool {
 
 pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let c = Canvas::new(item.rcItem.right, item.rcItem.bottom);
-    let p = Palette::brand();
+    let p = super::appearance::palette();
     c.fill(0, 0, c.w, c.h, p.bg);
     let name = Font::new(scale(26), 600);
     let version = Font::new(scale(18), 600);

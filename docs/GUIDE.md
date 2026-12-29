@@ -66,6 +66,20 @@ Settings opens on the display where you invoked the widget. If the window is too
 
 Turn on **Settings → General → Spike recorder** to keep recent spike events locally; **Threshold alerts** requires it. Turn on **App ranking** to show the Apps tab; it samples only while Apps is open and visible unless the recorder is active.
 
+### Monitoring history
+
+Open **History** from the dashboard or Settings. Enable **Save history** to record system readings locally. **Keep for** offers **1 day**, **7 days**, **15 days** or **30 days** (default). An existing custom limit stays in effect until you choose a preset. Reducing the limit also expires older spike events. Cleanup runs while joltmon is running and catches up at startup.
+
+Pick a metric and time range. **Older** and **Newer** move by one range; **Latest** returns to the present. For **Custom**, enter a duration and how many minutes ago the range ends, then choose **Apply**. Hover over a bar to inspect the local time, average and peak. Gaps indicate missing data. Thin red markers indicate spike events when available. Transfer totals estimate observed traffic from sampled rates.
+
+The first saved readings normally appear within about a minute. joltmon keeps ten-second summaries for the most recent day and one-minute summaries for older readings. The chart combines them for longer ranges. An unexpected exit can lose buffered readings.
+
+For app details, enable **Save app names and usage** separately. Each minute, joltmon keeps up to five executable names ranked by their busiest resource. It groups matching names across folders. **App peaks** shows the highest observed value and how many one-minute buckets contained that reading. Partial minutes count, so this is not a measurement of time spent using an app. Short tasks can go unsampled. Process I/O can include transfers other than disk traffic. Check the heading for the displayed resource: for example, the battery chart shows CPU activity for context.
+
+Choose **Inspect a spike** or click a red marker to open a 15-minute view around a recorded event. The list switches to contributors sampled by **General → Spike recorder** during the event. A high reading at the same time is a clue, not proof of the cause. Choose **Latest** to return to the current range.
+
+**Pause** keeps existing data and continues expiry. **Resume** starts a new interval. Turning off **Save app names and usage** deletes just the app records in History. **Clear history** removes system and app readings and leaves recording preferences unchanged. Turning **Save history** off also deletes both after confirmation. To delete spike events, turn off **General → Spike recorder** separately.
+
 **Start with Windows** appears below Network speeds. New profiles default to on. Setup preserves a previous opt-out. Clear the checkbox to remove the sign-in entry. If startup points elsewhere, choose **Repair startup** to use the registered installation. Without an installation, **Use this version** registers the running portable copy.
 
 Expand [General → Advanced](settings-advanced.png) for two CPU options. **Processor utility** accounts for CPU speed. Leave it off for busy time, the fraction of the interval the processors spent working. **CPU core bars** adds one dashboard bar per logical processor. Both options start off.

@@ -98,14 +98,14 @@ Test Windows sensor support on Intel, AMD and NVIDIA systems. Record supported h
 
 ## Phase 4 · Saved history and diagnosis
 
-**Planned.** The beta keeps up to 60 graph samples in memory. The following storage design is a proposal.
+**System and app history implemented in source.** Live graphs retain up to 60 samples in memory. Saving app peaks requires separate consent.
 
 **User story.** I can revisit a slowdown after restarting, see what was running, then remove the record.
 
 - Offer a local timeline for 15 minutes, 1 hour, 24 hours, 7 days and a custom range. Zoom from machine graphs to top app contributors and battery state for the same interval.
 - Propose SQLite under the current user's local app-data directory. Use a single background writer, bounded queue, batched transactions, versioned migrations and a read-only query layer. Keep the live view responsive during storage failures.
 - Store UTC timestamps with elapsed sampling duration. Render in local time. Preserve sleep gaps, reboot boundaries and clock changes. Retain per-bucket count, mean and maximum so a short spike remains visible.
-- Proposed defaults after consent are 10-second summaries for 24 hours, one-minute summaries up to 7 days and a 250 MiB total budget including database side files. Enforce the earlier limit. Keep detailed top-app rows only with separate consent and identify incomplete coverage.
+- Defaults after consent are 10-second summaries for 24 hours, one-minute summaries up to 30 days and a 250 MiB total budget including database side files. Offer 1, 7, 15 and 30 days. Enforce the earlier limit. Keep detailed top-app rows only with separate consent and identify incomplete coverage.
 - Show recording state, disk use and oldest sample. Provide pause, resume, clear and disable. Clearing closes readers, removes database side files and invalidates caches. Never imply that logical deletion securely erases physical storage.
 
 **Exit test.** Reproduce a known spike, restart and find its app at the right time. Simulate disk full, interrupted writes, daylight-saving changes, migration failure and retention expiry. Pausing stops persistence. Clearing leaves no old sample visible through the UI or agent. With app history off, no app names or per-process identifiers persist.

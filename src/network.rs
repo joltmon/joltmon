@@ -524,6 +524,9 @@ impl Network {
             None => tr!("No active route", "Không có tuyến hoạt động"),
         }
     }
+    pub fn rates(&self) -> Option<[f64; 2]> {
+        self.state.rates
+    }
     pub fn rate(&self, upload: bool) -> String {
         self.state
             .rates

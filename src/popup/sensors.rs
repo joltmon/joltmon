@@ -25,6 +25,7 @@ struct Panel {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
     Settings,
+    History,
     Exit,
     Toggle,
     Choose(usize),
@@ -342,7 +343,7 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
     d.c.fill(d.x, footer, d.w, d.p(1.).max(1), d.colors.divider);
     let h = d.p(32.);
     let gap = d.p(8.);
-    let w = (d.w - gap) / 2;
+    let w = (d.w - gap * 2) / 3;
     let y = footer + d.p(12.);
     let icons = Font::with_face(d.p(14.), 400, "Segoe MDL2 Assets");
     for (action, x, glyph, label) in [
@@ -352,6 +353,7 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
             "\u{e713}",
             tr!("Settings", "Cài đặt"),
         ),
+        (Action::History,d.x+w+gap,"\u{e81c}",tr!("History","Lịch sử")),
         (
             Action::Exit,
             d.x + d.w - w,
@@ -393,11 +395,12 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
         };
         d.c.font(&icons);
         let (iw, ih) = d.c.measure(glyph);
-        let tx = x + (w - tw - iw - gap) / 2;
-        d.c.text(tx, y + (h - ih) / 2, glyph, color);
+        let icon_width = if w >= tw+iw+gap*2 {iw+gap} else {0};
+        let tx = x + (w - tw - icon_width) / 2;
+        if icon_width>0 {d.c.text(tx, y + (h - ih) / 2, glyph, color);}
         if action == Action::Settings && crate::settings::update_available() {
             let radius = d.p(4.).max(2);
-            let cx = tx + iw;
+            let cx = if icon_width>0 {tx+iw} else {x+w-gap};
             let cy = y + (h - ih) / 2;
             for (r, fill) in [(radius + d.p(1.).max(1), surface), (radius, color)] {
                 d.c.rounded(
@@ -408,7 +411,7 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
             }
         }
         d.c.font(&d.title);
-        d.c.text(tx + iw + gap, y + (h - th) / 2, label, color);
+        d.c.text(tx + icon_width, y + (h - th) / 2, label, color);
         target(d, x, y, w, h, action);
     }
     if show_more {
@@ -676,6 +679,14 @@ fn move_by(n: isize) {
 }
 fn act(action: Action) {
     match action {
+        Action::History => {
+            close();
+            unsafe {
+                overlay::dashboard_settings(ANCHOR.get());
+                crate::settings::show_history();
+            }
+            return;
+        }
         Action::Settings => {
             close();
             unsafe { overlay::dashboard_settings(ANCHOR.get()) };
@@ -839,11 +850,12 @@ pub(crate) unsafe fn exercise_actions(bar: HWND, exit: bool) {
             footer_targets() + 2 + with_monitor(|m| m.snap.gpus.len()).unwrap()
         );
         assert_eq!(p.targets[0].1, Action::Settings);
-        assert_eq!(p.targets[1].1, Action::Exit);
+        assert_eq!(p.targets[1].1, Action::History);
+        assert_eq!(p.targets[2].1, Action::Exit);
         let center = |r: RECT| {
             LPARAM((((r.left + r.right) / 2) | (((r.top + r.bottom) / 2) << 16)) as isize)
         };
-        (center(p.targets[0].0), center(p.targets[1].0))
+        (center(p.targets[0].0), center(p.targets[2].0))
     });
     // A press outside Exit that ends over Exit must not quit.
     SendMessageW(panel, WM_LBUTTONDOWN, None, Some(settings));
@@ -860,7 +872,7 @@ pub(crate) unsafe fn exercise_actions(bar: HWND, exit: bool) {
 
 #[cfg(test)]
 pub(super) fn footer_targets() -> usize {
-    2 + usize::from(with_monitor(has_details).unwrap())
+    3 + usize::from(with_monitor(has_details).unwrap())
 }
 
 #[cfg(test)]
@@ -903,7 +915,7 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
                         assert!(r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h);
                         match action {
                             Action::Investigate(_) => assert!(r.right < w / 2),
-                            Action::Settings | Action::Exit | Action::Toggle if !p.open => {
+                            Action::Settings | Action::History | Action::Exit | Action::Toggle if !p.open => {
                                 assert!(r.left > w / 2);
                             }
                             _ => {}
@@ -935,8 +947,8 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
             assert_eq!(OFFSET.get(), needed - h);
             draw(&Canvas::new(w, h), s, m);
             let end = actions();
-            assert_eq!(start[..2], end[..2]);
-            assert!(end[2].0.bottom <= end[0].0.top && end[2].0.bottom > end[2].0.top);
+            assert_eq!(start[..3], end[..3]);
+            assert!(end[3].0.bottom <= end[0].0.top && end[3].0.bottom > end[3].0.top);
             MAX_SCROLL.set(max);
             OFFSET.set(offset);
         }
@@ -945,7 +957,7 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
     MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture());
     refresh();
     paint();
-    click(2);
+    click(3);
     assert!(expanded());
     disk::clear();
     refresh();

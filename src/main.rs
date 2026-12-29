@@ -6,6 +6,7 @@ mod i18n;
 mod identity;
 mod autostart;
 mod gdi;
+mod history;
 mod icon;
 mod apps;
 mod settings;
@@ -162,6 +163,7 @@ fn run() -> std::result::Result<(), (&'static str, windows::core::Error)> {
         for h in hooks {
             let _ = UnhookWinEvent(h);
         }
+        history::shutdown();
     }
     Ok(())
 }

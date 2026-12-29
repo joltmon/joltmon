@@ -302,6 +302,19 @@ impl Recorder {
     pub fn events(&self) -> &VecDeque<SpikeEvent> {
         &self.events
     }
+    #[cfg(test)]
+    pub(crate) fn fixture_event(&mut self, at:u64){
+        self.events.push_front(SpikeEvent{
+            id:901,metric:Metric::Cpu,threshold:90.,peak:96.,started:at,
+            frames:vec![Frame{at,cpu:Some(96.),apps:vec![
+                EventApp{name:"Renderer.exe".into(),cpu:Some(65.),..Default::default()},
+                EventApp{name:"Studio.exe".into(),cpu:Some(24.),..Default::default()}
+            ],..Default::default()}]
+        });
+    }
+    pub(crate) fn fresh_apps(&self) -> Option<&AppSnapshot> {
+        self.latest_apps.fresh_at(Instant::now()).then_some(&self.latest_apps)
+    }
 
     pub fn take_alert(&mut self) -> Option<Alert> {
         self.pending_alerts.pop_front()
@@ -396,6 +409,7 @@ impl Recorder {
             }
         }
         let now_unix = unix_now();
+        self.expire(now_unix, crate::history::days());
         let profile = crate::overlay::displays::Profile::load();
         let limits = profile.limits;
         let thermal = hub.dashboard_temperatures(cpu_name);
@@ -522,6 +536,13 @@ impl Recorder {
                 }
             }
         }
+    }
+
+    pub fn expire(&mut self, now:u64, days:u32) {
+        let cutoff=now.saturating_sub(u64::from(days)*86400);
+        let before=self.events.len();
+        self.events.retain(|e| e.frames.first().map_or(e.started,|f|f.at)>=cutoff);
+        if self.events.len()!=before {self.persist();}
     }
 
     fn persist(&self) {
@@ -891,6 +912,10 @@ mod tests {
         let loaded = decode_events(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].metric, Metric::Cpu);
+        r.expire(2000 + 30 * 86400, 30);
+        assert_eq!(r.events().len(), 1);
+        r.expire(2000 + 30 * 86400 + 1, 30);
+        assert!(decode_events(&fs::read(&path).unwrap()).unwrap().is_empty());
         r.clear_events();
         assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);

@@ -51,7 +51,7 @@ The original estimates predated the compact widget and first beta review. The ta
 | Beta 5 utility | [Published](https://github.com/joltmon/joltmon/releases/tag/v0.1.0-beta.5) | [Verified release files and update path](VERIFICATION.md#beta-5). Spike recorder, alerts, battery estimates, app attribution links and CPU performance context. |
 | Beta 6 dashboard | [Published](https://github.com/joltmon/joltmon/releases/tag/v0.1.0-beta.6) | [Verified downloads](VERIFICATION.md#beta-6). Compact dashboard and isolated developer preview. |
 | 3 · Power and battery | Native readings available | Validate discharge across unplugged sessions before calculating watt-hours or estimating app impact. |
-| 4 · Local history | Planned, opt-in | Reconstruct a known spike after restart and verify retention, pause, deletion and recovery. |
+| 4 · Local history | Opt-in system history, optional app peaks and spike inspection | Verify retention, pause, deletion and recovery. |
 | 5 · Read-only local MCP | Planned, opt-in | Compare bounded results with the UI and test access denial and revocation. |
 | 6 · Guided investigation | Planned | Test evidence-based suggestions, seven days of use, upgrades and rollback for a release candidate. |
 | 7 · Stable launch | Planned | Review 1.0 acceptance tests and verify the published assets on a clean machine. |

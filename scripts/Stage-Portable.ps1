@@ -6,7 +6,7 @@ param([string] $ExpectedTag)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    $metadata = cargo metadata --locked --offline --format-version 1 | ConvertFrom-Json
+    $metadata = cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --format-version 1 | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Cannot resolve the locked dependencies. Run cargo fetch --locked first.' }
     $app = $metadata.packages | Where-Object id -eq $metadata.resolve.root
     if ($app.name -ne 'joltmon' -or $app.license -ne 'MIT') { throw 'Unexpected package identity.' }
@@ -20,6 +20,9 @@ try {
         if ($pkg.id -eq $app.id) { continue }
         $files = switch -Exact ($pkg.license) {
             'MIT OR Apache-2.0' { 'LICENSE-MIT' }
+            'MIT/Apache-2.0' { 'LICENSE-MIT' }
+            'MIT' { 'LICENSE' }
+            'Zlib' { 'LICENSE' }
             '(MIT OR Apache-2.0) AND Unicode-3.0' { 'LICENSE-MIT'; 'LICENSE-UNICODE' }
             default { throw "Review $($pkg.name) licensing before packaging." }
         }

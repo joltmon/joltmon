@@ -345,6 +345,12 @@ pub struct Worker {
 }
 impl Worker {
     pub fn start() -> Option<Self> {
+        Self::with_interval(Duration::from_secs(1))
+    }
+    pub fn for_history() -> Option<Self> {
+        Self::with_interval(Duration::from_secs(5))
+    }
+    fn with_interval(interval: Duration) -> Option<Self> {
         let (signal, stop) = mpsc::sync_channel(1);
         let (tx, output) = mpsc::sync_channel(1);
         std::thread::Builder::new()
@@ -402,7 +408,7 @@ impl Worker {
                     }
                     result.sampled = Some(now);
                     if tx.send(result).is_err()
-                        || stop.recv_timeout(Duration::from_secs(1))
+                        || stop.recv_timeout(interval)
                             != Err(mpsc::RecvTimeoutError::Timeout)
                     {
                         break;

@@ -1221,6 +1221,9 @@ unsafe fn edit(id: usize, value: u32) {
         _ => return,
     }
     let result = displays::commit(p);
+    if result.is_ok() && matches!(id,SKIN|ACCENT|RESET) {
+        appearance::apply();
+    }
     display_page(result.is_ok() && matches!(id, SAVE | DEFAULTS | RESET));
     if let Err(reason) = result {
         label(STATUS, reason);
@@ -1241,7 +1244,7 @@ fn combo(id: usize) -> bool {
 
 pub(super) unsafe fn dropdown_open(hwnd: HWND) -> bool {
     let id = GetDlgCtrlID(hwnd) as usize;
-    combo(id) && send(id, CB_GETDROPPEDSTATE, 0, 0) != 0
+    (combo(id) || timeline::combo(id)) && send(id, CB_GETDROPPEDSTATE, 0, 0) != 0
 }
 
 pub(super) unsafe fn command(id: usize, code: u32) {

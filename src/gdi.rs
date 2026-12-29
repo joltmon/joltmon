@@ -319,6 +319,8 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    #[cfg(test)]
+    pub(crate) fn test_dc(&self) -> HDC { self.dc }
     pub fn new(w: i32, h: i32) -> Self {
         let (w, h) = (w.max(1), h.max(1));
         unsafe {

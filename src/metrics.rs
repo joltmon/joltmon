@@ -197,6 +197,7 @@ impl Monitor {
         self.network.reset();
         self.sensors.reset();
         self.recorder.resume();
+        crate::history::resume();
         self.last_tick = None;
         self.cpu_ready = false;
         self.gpu_ready = false;
@@ -481,7 +482,25 @@ impl Monitor {
         } else {
             self.battery_samples.clear();
         }
+        let mut io = [None; 2];
+        if crate::history::recording() {
+            if let Some(handles) = self.pdh.history_io {
+                if collected {
+                    io = handles.map(|c| c.and_then(|c| self.pdh.value(c)).filter(|v| *v >= 0.));
+                }
+            } else {
+                self.pdh.history_io = Some([
+                    self.pdh.add(w!("\\PhysicalDisk(_Total)\\Disk Read Bytes/sec")),
+                    self.pdh.add(w!("\\PhysicalDisk(_Total)\\Disk Write Bytes/sec")),
+                ]);
+            }
+        } else if let Some(handles) = self.pdh.history_io.take() {
+            for handle in handles.into_iter().flatten() {
+                unsafe { let _ = PdhRemoveCounter(handle); }
+            }
+        }
         self.snap = s;
+        crate::history::tick(self, io);
         self.recorder
             .tick(&self.snap, &self.sensors, &self.cpu_name);
     }
@@ -532,6 +551,7 @@ pub(crate) struct Pdh {
     disk_idle: Option<PDH_HCOUNTER>,
     disk_queue: Option<PDH_HCOUNTER>,
     disk_latency: Option<PDH_HCOUNTER>,
+    history_io: Option<[Option<PDH_HCOUNTER>;2]>,
     gpu_engine: Option<PDH_HCOUNTER>,
     gpu_dedicated: Option<PDH_HCOUNTER>,
     gpu_shared: Option<PDH_HCOUNTER>,
@@ -557,6 +577,7 @@ impl Pdh {
             disk_idle: None,
             disk_queue: None,
             disk_latency: None,
+            history_io: None,
             gpu_engine: None,
             gpu_dedicated: None,
             gpu_shared: None,

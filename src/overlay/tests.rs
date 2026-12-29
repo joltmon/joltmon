@@ -68,7 +68,7 @@ fn isolated_windows_session() {
         .unwrap();
         SetThreadDesktop(desktop).unwrap();
         exercise_session();
-        exercise_setups();
+        if std::env::var_os("JOLTMON_HISTORY_BENCH").is_none() { exercise_setups(); }
         drop(profile);
         // The child exits here, releasing its desktop and UI thread.
     }
@@ -347,6 +347,32 @@ unsafe fn exercise_session() {
     crate::icon::verify(bar);
     crate::icon::verify(panel);
     assert!(!IsWindowVisible(panel).as_bool());
+    if let Ok(mode) = std::env::var("JOLTMON_HISTORY_BENCH") {
+        let mut cfg = crate::history::with(|s| s.config);
+        cfg.on = mode != "off";
+        cfg.apps = mode == "apps";
+        if cfg.on {
+            assert!(crate::history::with(|s| s.configure(cfg, false)));
+        }
+        println!("history mode: {mode}");
+        measure_idle();
+        crate::history::shutdown();
+        let path = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join(crate::identity::DATA_DIR).join("history.db");
+        assert_eq!(cfg.on, path.exists());
+        if cfg.on {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            let count:i64 = db.query_row("SELECT count(*) FROM recent",[],|r|r.get(0)).unwrap();
+            let apps:i64 = db.query_row("SELECT count(*) FROM activity",[],|r|r.get(0)).unwrap();
+            println!("App rows: {apps}");
+            println!("Saved {count} intervals, {} bytes", path.metadata().unwrap().len());
+            assert!(count > 0);
+            drop(db);
+            std::fs::remove_file(path).unwrap();
+            assert_eq!(apps>0,cfg.apps);
+        }
+        return;
+    }
     if std::env::var_os("joltmon_MEASURE_IDLE").is_some() {
         measure_idle();
         // Timing assertions below examine history length before it reaches capacity.
@@ -927,7 +953,7 @@ fn placement_and_fullscreen_follow_the_selected_screen() {
 unsafe fn measure_idle() {
     use windows::Win32::System::{
         ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
-        Threading::{GetActiveProcessorCount, GetCurrentProcess, GetProcessTimes},
+        Threading::{GetActiveProcessorCount, GetCurrentProcess, GetProcessTimes, GetProcessIoCounters, IO_COUNTERS},
     };
     let process = GetCurrentProcess();
     let cpu = || {
@@ -944,13 +970,21 @@ unsafe fn measure_idle() {
             return;
         }
     };
-    for _ in 0..5 {
+    let io = || {
+        let mut counters = IO_COUNTERS::default();
+        GetProcessIoCounters(process, &mut counters).unwrap();
+        counters
+    };
+    let duration = std::env::var("JOLTMON_BENCH_SECONDS").ok()
+        .and_then(|s| s.parse::<u32>().ok()).unwrap_or(60).clamp(60,3600);
+    for _ in 0..10 {
         tick();
     }
+    let before=io();
     let start = Instant::now();
     let base = cpu();
     let mut peak = 0;
-    for _ in 0..60 {
+    for _ in 0..duration {
         tick();
         let mut mem = PROCESS_MEMORY_COUNTERS_EX::default();
         assert!(K32GetProcessMemoryInfo(
@@ -962,6 +996,8 @@ unsafe fn measure_idle() {
         peak = peak.max(mem.PrivateUsage);
     }
     let elapsed = start.elapsed().as_secs_f64();
+    let after=io();
+    println!("{} process write operations, {} bytes", after.WriteOperationCount-before.WriteOperationCount, after.WriteTransferCount-before.WriteTransferCount);
     let load =
         (cpu() - base) as f64 / (elapsed * 100_000. * GetActiveProcessorCount(u16::MAX) as f64);
     println!(
