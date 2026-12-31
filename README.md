@@ -27,7 +27,7 @@ Monitoring works offline under a standard Windows account. You don’t need a se
 
 ## Quick start
 
-[Download joltmon for Windows 11 x64](https://github.com/joltmon/joltmon/releases/latest) · [v1.0.0 release notes](docs/releases/v1.0.0.md)
+[Latest Windows 11 x64 release and notes](https://github.com/joltmon/joltmon/releases/latest)
 
 | Choose | Download | How to start |
 | --- | --- | --- |

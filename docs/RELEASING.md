@@ -1,6 +1,6 @@
 # Windows release packaging
 
-Build v1.1.0 with the joltmon filenames below. The first switch from LoadOwl requires manual setup. In-app updates use the signed manifest. Authenticode signing remains separate.
+Build the version in `Cargo.toml` with the joltmon filenames below. The first switch from LoadOwl requires manual setup. In-app updates use the signed manifest. Authenticode signing remains separate.
 
 Before tagging, verify the protected environment and key names below. Keep the existing production key pair. Verify the repository URL in Cargo.toml, the installer and the update feed before moving the repository. After publication, update the pins in the published update smoke test. It checks both release channels across the rename and exercises in-place upgrades only for builds sharing the same product identity.
 
