@@ -129,26 +129,20 @@ impl Bucket {
 
 fn sample(m: &Monitor, io: [Option<f64>; 2]) -> [Option<f64>; COUNT] {
     let s = &m.snap;
-    let gpu = s.main_gpu();
-    let mut temps = [None; 2];
-    if enabled(TEMPERATURE) {
-        for t in m.sensors.dashboard_temperatures(&m.cpu_name) {
-            if t.label.starts_with("CPU") {
-                temps[0] = t.current
-            }
-            if t.label.starts_with("GPU") {
-                temps[1] = t.current
-            }
-        }
-    }
+    let [cpu, gpu, vram, ram] = s.usage_percentages();
+    let temps = if enabled(TEMPERATURE) {
+        m.sensors.device_temperatures()
+    } else {
+        [None; 2]
+    };
     let battery = enabled(POWER).then(|| m.sensors.battery_info()).flatten();
     let net = enabled(NETWORK).then(|| m.network.rates()).flatten();
     let mib = |v: f64| v / 1048576.;
     [
-        s.cpu.map(f64::from),
-        gpu.and_then(|g| g.util).map(f64::from),
-        s.ram_pct().map(f64::from),
-        gpu.and_then(|g| g.vram_pct()).map(f64::from),
+        cpu.map(f64::from),
+        gpu.map(f64::from),
+        ram.map(f64::from),
+        vram.map(f64::from),
         temps[0],
         temps[1],
         (s.cpu_mhz > 0.).then_some(s.cpu_mhz as f64),

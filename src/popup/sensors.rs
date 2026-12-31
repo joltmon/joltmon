@@ -18,6 +18,7 @@ struct Panel {
     selected: usize,
     choices: Vec<Pin>,
     targets: Vec<(RECT, Action)>,
+    footer: i32,
     failed: bool,
     focus: Option<Action>,
     pressed: Option<Action>,
@@ -33,6 +34,7 @@ enum Action {
     Next,
     Investigate(usize),
     Event(u64),
+    ReportTemperature,
 }
 thread_local! {
     static PANEL:RefCell<Panel>=RefCell::new(Panel::default());
@@ -73,7 +75,14 @@ pub(super) fn investigate(d: &Doc, x: i32, y: i32, w: i32, h: i32, sort: usize) 
 }
 pub(super) fn flush_investigate() {
     let pending = PENDING_INVESTIGATE.with_borrow_mut(std::mem::take);
-    PANEL.with_borrow_mut(|p| p.targets.extend(pending));
+    PANEL.with_borrow_mut(|p| {
+        p.targets.extend(pending);
+        // A reader can recover or an older event can leave the dashboard
+        // between mouse down and mouse up.
+        let present = |action: &Action| p.targets.iter().any(|t| t.1 == *action);
+        p.focus = p.focus.filter(present);
+        p.pressed = p.pressed.filter(present);
+    });
 }
 
 fn target(d: &Doc, x: i32, y: i32, w: i32, h: i32, action: Action) {
@@ -139,8 +148,28 @@ pub(super) fn summary(d: &mut Doc, m: &Monitor, limits: Limits) {
         let rows = hub.dashboard_temperatures(&m.cpu_name);
         if !rows.is_empty() {
             thermal_table(d, &rows, limits);
+            if hub.temperature_report_available() {
+                temperature_report_link(d);
+            }
         }
     }
+}
+
+fn temperature_report_link(d: &mut Doc) {
+    let text = tr!(
+        "Report missing temperature on GitHub ↗",
+        "Báo thiếu nhiệt độ trên GitHub ↗"
+    );
+    let action = Action::ReportTemperature;
+    d.c.font(&d.title);
+    let w = d.c.measure(text).0.min(d.w);
+    let h = d.p(23.);
+    d.c.text_fit(d.x, d.y + d.p(2.), d.w, h, text, d.colors.accent);
+    if PANEL.with_borrow(|p| p.focus == Some(action)) {
+        d.c.fill(d.x, d.y + d.p(19.), w, d.p(2.), d.colors.accent);
+    }
+    queue_target(d, d.x, d.y, w, h, action);
+    d.y += h;
 }
 
 fn battery_detail(info: BatteryInfo, avg: Option<f64>) -> String {
@@ -211,7 +240,11 @@ pub(super) fn recorder_summary(d: &mut Doc, m: &Monitor) {
             .unwrap_or_else(|| tr!("no app attribution", "không có ứng dụng").into());
         let left = format!("{} · {top}", event.title());
         d.line(&left, &event.age_text());
-        queue_target(d, d.x, y, d.w, d.p(19.), Action::Event(event.id));
+        let action = Action::Event(event.id);
+        if PANEL.with_borrow(|p| p.focus == Some(action)) {
+            d.c.fill(d.x, y + d.p(17.), d.w, d.p(2.), d.colors.accent);
+        }
+        queue_target(d, d.x, y, d.w, d.p(19.), action);
         if SELECTED_EVENT.get() == Some(event.id) {
             for (name, value) in event.contributors(3) {
                 d.line(&name, &value);
@@ -319,7 +352,10 @@ pub(super) fn begin_dashboard(d: &Doc) {
 }
 
 pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
-    let focus = PANEL.with_borrow(|p| p.focus);
+    let focus = PANEL.with_borrow_mut(|p| {
+        p.footer = footer;
+        p.focus
+    });
     let show_more = has_details(m);
     if show_more {
         let text = if enabled(SENSORS) {
@@ -679,6 +715,13 @@ fn move_by(n: isize) {
 }
 fn act(action: Action) {
     match action {
+        Action::ReportTemperature => {
+            if with_monitor(|m| m.sensors.temperature_report_available()) == Some(true) {
+                close();
+                crate::settings::about::report_temperature();
+            }
+            return;
+        }
         Action::History => {
             close();
             unsafe {
@@ -752,6 +795,11 @@ fn hit(lp: LPARAM) -> Option<Action> {
     PANEL.with_borrow(|p| {
         p.targets
             .iter()
+            .filter(|(_, action)| {
+                p.open
+                    || y < p.footer
+                    || matches!(action, Action::Settings | Action::History | Action::Exit)
+            })
             .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
             .map(|t| t.1)
     })
@@ -791,7 +839,15 @@ pub(super) fn keyboard(wp: WPARAM, lp: LPARAM) -> bool {
                     } else {
                         index.map_or(0, |i| (i + 1) % len)
                     };
-                    p.focus = Some(p.targets[next].1);
+                    let (rect, action) = p.targets[next];
+                    p.focus = Some(action);
+                    if matches!(action, Action::ReportTemperature | Action::Event(_)) {
+                        if rect.top < 0 {
+                            scroll(rect.top);
+                        } else if rect.bottom > p.footer {
+                            scroll(rect.bottom - p.footer);
+                        }
+                    }
                 });
                 if PANEL.with_borrow(|p| p.focus) == Some(Action::Toggle) {
                     scroll(i32::MAX);
@@ -847,7 +903,7 @@ pub(crate) unsafe fn exercise_actions(bar: HWND, exit: bool) {
     let (settings, quit) = PANEL.with_borrow(|p| {
         assert_eq!(
             p.targets.len(),
-            footer_targets() + 2 + with_monitor(|m| m.snap.gpus.len()).unwrap()
+            dashboard_actions() + 2 + with_monitor(|m| m.snap.gpus.len()).unwrap()
         );
         assert_eq!(p.targets[0].1, Action::Settings);
         assert_eq!(p.targets[1].1, Action::History);
@@ -871,13 +927,16 @@ pub(crate) unsafe fn exercise_actions(bar: HWND, exit: bool) {
 }
 
 #[cfg(test)]
-pub(super) fn footer_targets() -> usize {
-    3 + usize::from(with_monitor(has_details).unwrap())
+fn dashboard_actions() -> usize {
+    3 + with_monitor(|m| {
+        usize::from(has_details(m)) + usize::from(m.sensors.temperature_report_available())
+    })
+    .unwrap()
 }
 
 #[cfg(test)]
 pub(crate) unsafe fn exercise_sensors(bar: HWND) {
-    use crate::MONITOR;
+    use crate::{features, settings::about::OPENED_LINK, MONITOR};
     let panel = POPUP.get();
     let paint = || {
         let _ = UpdateWindow(panel);
@@ -893,6 +952,63 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
         SendMessageW(panel, WM_LBUTTONUP, None, Some(LPARAM(pt as isize)));
         paint();
     };
+    // Exercise the native controls with both readings missing, then with each
+    // provider alone. Browser launches are intercepted by the test build.
+    let report = Action::ReportTemperature;
+    let link = || PANEL.with_borrow(|p| p.targets.iter().find(|t| t.1 == report).copied());
+    let missing = || {
+        MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture_missing_temperatures());
+        refresh();
+        paint();
+    };
+    detach(bar);
+    toggle(bar);
+    missing();
+    assert_eq!(
+        PANEL.with_borrow(|p| p.targets.iter().filter(|t| t.1 == report).count()),
+        1
+    );
+    assert!(features::toggle_provider(features::ZONES));
+    refresh();
+    paint();
+    assert!(link().is_some());
+    for _ in 0..PANEL.with_borrow(|p| p.targets.len()) {
+        key(VK_TAB);
+        if PANEL.with_borrow(|p| p.focus == Some(report)) {
+            break;
+        }
+    }
+    let (rect, _) = link().unwrap();
+    assert!(PANEL.with_borrow(|p| p.focus == Some(report) && rect.bottom <= p.footer));
+    assert!(rect.top >= 0);
+    let pt = LPARAM(((rect.left + 1) | ((rect.top + 1) << 16)) as isize);
+    assert_eq!(hit(pt), Some(report));
+    press(pt);
+    MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture());
+    refresh();
+    paint();
+    assert!(link().is_none());
+    assert!(PANEL.with_borrow(|p| p.focus.is_none() && p.pressed.is_none()));
+    assert!(OPENED_LINK.take().is_none());
+    assert!(features::toggle_provider(features::GPU_TEMP));
+    missing();
+    assert!(link().is_none());
+    assert!(features::toggle_provider(features::ZONES));
+    assert!(features::toggle(TEMPERATURE));
+    refresh();
+    paint();
+    assert!(link().is_none());
+    assert!(features::toggle(TEMPERATURE));
+    refresh();
+    paint();
+    assert!(link().is_some());
+    PANEL.with_borrow_mut(|p| p.focus = Some(report));
+    key(VK_RETURN);
+    assert_eq!(
+        OPENED_LINK.take().as_deref(),
+        Some("https://github.com/joltmon/joltmon/issues/new?template=temperature.yml")
+    );
+    assert!(features::toggle_provider(features::GPU_TEMP));
     MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture());
     assert!(crate::features::toggle(crate::features::DISK_SPACE));
     detach(bar);
@@ -900,7 +1016,7 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
     paint();
     assert_eq!(
         PANEL.with_borrow(|p| p.targets.len()),
-        footer_targets() + 2 + with_monitor(|m| m.snap.gpus.len()).unwrap()
+        dashboard_actions() + 2 + with_monitor(|m| m.snap.gpus.len()).unwrap()
     );
     let verify_size = || {
         with_monitor(|m| {

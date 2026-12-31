@@ -48,13 +48,21 @@ thread_local! {
     static FLAGS: Cell<u32> = Cell::new(load());
 }
 
+fn normalize(flags: u32) -> u32 {
+    let mut flags = flags & KNOWN;
+    if flags & RECORDER == 0 {
+        flags &= !ALERTS;
+    }
+    flags
+}
+
 pub fn load() -> u32 {
     let defaults = if crate::identity::DEV {
         SENSORS | CORE_BARS | UTILITY | DISK_SPACE
     } else {
         DEFAULT
     };
-    crate::overlay::read_dword(crate::identity::SETTINGS, w!("Features")).unwrap_or(defaults) & KNOWN
+    normalize(crate::overlay::read_dword(crate::identity::SETTINGS, w!("Features")).unwrap_or(defaults))
 }
 pub fn flags() -> u32 {
     FLAGS.get()
@@ -63,7 +71,7 @@ pub fn enabled(mask: u32) -> bool {
     flags() & mask != 0
 }
 pub fn toggle(flag: u32) -> bool {
-    let updated = (flags() ^ flag) & KNOWN;
+    let updated = normalize(flags() ^ flag);
     crate::overlay::write_setting(crate::identity::SETTINGS, w!("Features"), updated);
     if load() != updated {
         return false;
@@ -80,6 +88,14 @@ pub(crate) fn network_for_layout() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn turning_off_recording_also_removes_alert_opt_in() {
+        let both = DEFAULT | RECORDER | ALERTS;
+        assert_eq!(normalize(both), both);
+        assert_eq!(normalize(both ^ RECORDER), DEFAULT);
+        assert_eq!(normalize(DEFAULT | ALERTS), DEFAULT);
+    }
+
     #[test]
     fn default_collectors_exclude_app_ranking_and_disk() {
         assert_eq!(DEFAULT & (APPS | CORE_BARS | DISK_SPACE | RECORDER | ALERTS), 0);

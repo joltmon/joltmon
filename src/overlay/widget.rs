@@ -398,12 +398,7 @@ fn draw(c: &Canvas, scale: f32, profile: Profile, stack: bool, colors: Palette, 
             ([None; 2], [None; 2])
         };
         (
-            [
-                m.snap.cpu,
-                g.and_then(|g| g.util),
-                g.and_then(|g| g.vram_pct()),
-                m.snap.ram_pct(),
-            ],
+            m.snap.usage_percentages(),
             [
                 m.snap.cpu_pending,
                 g.is_some() && m.snap.gpu_pending,

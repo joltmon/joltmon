@@ -76,6 +76,7 @@ struct Session {
     data: Snapshot,
     rows: Vec<Row>,
     view: Option<View>,
+    storage_notice: Option<&'static str>,
 }
 thread_local! {
     static WINDOW:Cell<HWND>=Cell::new(HWND::default());
@@ -520,13 +521,18 @@ unsafe fn navigate(next: u32) {
     if active {
         render();
     } else if next == 0 {
-        label(
-            STATUS,
-            tr!(
-                "Changes are saved automatically on this PC.",
-                "Thay đổi được lưu tự động trên máy này."
-            ),
-        );
+        recorder_status(true);
+    }
+}
+
+unsafe fn recorder_status(force: bool) {
+    let Some(note) = crate::with_monitor(|m| m.recorder.storage_notice()) else { return };
+    let previous = SESSION.with_borrow_mut(|s| std::mem::replace(&mut s.storage_notice, note));
+    if force || previous != note {
+        label(STATUS, note.unwrap_or(tr!(
+            "Changes are saved automatically on this PC.",
+            "Thay đổi được lưu tự động trên máy này."
+        )));
     }
 }
 
@@ -658,6 +664,9 @@ pub fn refresh() {
     if page() != APPS {
         unsafe {
             preferences::refresh();
+            if page() == 0 {
+                recorder_status(false);
+            }
         }
 
         return;
@@ -710,10 +719,10 @@ unsafe fn command(h: HWND, id: usize, code: u32) {
     } else if (CHECK..CHECK + OPTIONS.len()).contains(&id) && code == BN_CLICKED {
         let flag = OPTIONS[id - CHECK];
         let ok = toggle(flag);
-        if flag == RECORDER && !enabled(RECORDER) && enabled(ALERTS) {
-            let _ = toggle(ALERTS);
-        }
         apply_features();
+        if flag == RECORDER {
+            recorder_status(true);
+        }
         if !ok {
             label(
                 STATUS,
@@ -1115,6 +1124,26 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
             click(NAV + 2);
         }
         let saved = flags();
+        if flag == ALERTS {
+            use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+            let recorder = CHECK + OPTIONS.iter().position(|&f| f == RECORDER).unwrap();
+            let alerts = CHECK + i;
+            assert!(!IsWindowEnabled(control(alerts)).as_bool());
+            // BM_CLICK can reach a disabled control on a private desktop.
+            click(alerts);
+            assert_eq!(load(), saved);
+            click(recorder);
+            assert!(IsWindowEnabled(control(alerts)).as_bool());
+            click(alerts);
+            assert_eq!(load(), saved | RECORDER | ALERTS);
+            click(alerts);
+            assert_eq!(load(), saved | RECORDER);
+            click(alerts);
+            click(recorder);
+            assert_eq!(load(), saved);
+            assert!(!IsWindowEnabled(control(alerts)).as_bool());
+            continue;
+        }
         click(CHECK + i);
         assert_eq!(load(), saved ^ flag);
         if flag == CORE_BARS {

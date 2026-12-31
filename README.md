@@ -23,6 +23,8 @@
 
 Monitoring works offline under a standard Windows account. You don’t need a separate sensor app or a joltmon account. [See what stays on your PC](PRIVACY.md).
 
+**Missing CPU or GPU temperature?** joltmon can’t read temperatures on every PC. [Report your hardware on GitHub](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml) so we can investigate and add support where we can verify the sensor.
+
 ## Quick start
 
 [Download joltmon for Windows 11 x64](https://github.com/joltmon/joltmon/releases/latest) · [v1.0.0 release notes](docs/releases/v1.0.0.md)
@@ -68,7 +70,7 @@ Choose **History → Save history** to review [local system readings](docs/GUIDE
 
 | Reading | What to look for |
 | --- | --- |
-| CPU | Busy time, processor model, effective clock and performance relative to nominal. Under sustained load a persistent drop below nominal is labeled as a clock/power or thermal limit after three samples. |
+| CPU | Busy time, processor model, effective clock and performance relative to nominal. The dashboard flags sustained slowdowns under load. A thermal warning also requires an elevated reading from a verified CPU sensor. |
 | GPU and VRAM | Compare graphics usage with dedicated video memory and shared memory. **More sensors** breaks activity down by engine, including 3D, Copy and Compute where available. |
 | RAM | Compare physical memory in use with the amount still available, plus Windows commit charge to spot memory pressure before free RAM reaches zero. |
 | System | Check process count, Windows uptime, commit charge, and disk activity, queue length and response time. Enable **Disk space (C:)** to see used and available capacity on your main drive. |
@@ -106,11 +108,15 @@ Sizes refer to 100% Windows scaling. [Compare all four in light and dark](docs/w
 
 ## Catch intermittent spikes and alerts
 
-Turn on **Settings → General → Spike recorder** to answer “what caused the fan to spin or the PC to stall?” while you were not watching. It is off by default. joltmon keeps the last 30 seconds in memory and saves a snapshot when CPU, GPU, VRAM, RAM or a verified temperature stays at its critical threshold for three samples. Each event keeps 30 seconds of context before and after, plus the top apps by the affected metric.
+Turn on **Settings → General → Spike recorder** to investigate slowdowns after they happen. It is off by default. joltmon records an event when CPU, GPU, VRAM or RAM usage reaches the critical threshold for three consecutive samples. Each metric is tracked independently, so a CPU spike and a RAM spike can be recorded at the same time. Each event includes up to 30 seconds of context before and after the trigger and the top apps for that metric.
+
+Temperature spikes require three consecutive critical readings from the same verified CPU or GPU sensor. A repeated display of the last reading counts only once. Generic ACPI zones can appear on the dashboard but do not trigger device alerts.
 
 Recent events appear in the dashboard’s **Spike recorder** section. Click an event to see its top contributors and capture coverage. Up to 20 events are stored locally in `%LOCALAPPDATA%\joltmon\events.bin`. Turning the recorder off deletes that file. No command lines, full paths or usernames are stored.
 
 Enable **Threshold alerts** (requires Spike recorder) to show a Windows notification when a new event starts. Click the notification to open the dashboard. Alerts respect critical thresholds and a 60-second cooldown per metric.
+
+CPU, GPU, RAM and VRAM alerts use percentages. For example, the default 85% RAM threshold moves from 13.6 GiB on a 16 GiB system to 20.4 GiB when Windows reports 24 GiB. No settings change is needed. A GiB or MiB value beside an app name shows that app’s memory use.
 
 ## Settings
 
@@ -185,7 +191,7 @@ The dashboard uses the same skin as the widget you clicked. Enable the optional 
 
 ![Advanced threshold editor with warning and critical levels for CPU, GPU, VRAM, RAM, power and temperature](docs/settings-metrics.png)
 
-Under **Taskbar → Position and thresholds**, set a warning below the critical level and choose **Save thresholds** or press **Enter**. CPU, GPU, VRAM and RAM start at 60% and 85%. Power highlighting starts off. Choose amber and red, blue and orange or monochrome. **Restore thresholds** resets all six pairs across displays. These controls change the colors only.
+Under **Taskbar → Position and thresholds**, set a warning below the critical level and choose **Save thresholds** or press **Enter**. CPU, GPU, VRAM and RAM start at 60% and 85%. Critical limits also control [spikes and alerts](#catch-intermittent-spikes-and-alerts) when enabled. Power limits only affect highlighting, which starts off. Choose amber and red, blue and orange or monochrome. **Restore thresholds** resets all six pairs across displays.
 
 </details>
 
@@ -202,6 +208,14 @@ Under **Taskbar → Position and thresholds**, set a warning below the critical 
 | Rated max | The published junction limit for a verified CPU model or the maximum reported by the GPU driver. A dash means the rating is unknown. |
 
 **Why is my CPU temperature missing?** Windows can expose ACPI thermal zones that cover several components. joltmon labels a zone **CPU · THRM** only on [verified hardware and firmware](docs/HARDWARE.md#dashboard-temperatures). Its reading may lag the CPU die temperature. **No verified sensor** means joltmon has no confirmed CPU mapping for that PC. A known rated limit may still be available. Other zones keep their own labels. GPU temperature comes from the Windows graphics driver through WDDM.
+
+**Request hardware support**
+
+1. Enable **Temperature** in **Settings → General**. In **Settings → Sensors**, check **ACPI thermal zones** for CPU readings or **GPU temperature (WDDM)** for GPU readings.
+2. If **Current** still shows a dash after 10 seconds or you see **No verified sensor**, choose **Report missing temperature on GitHub** below the table or [open the issue form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml).
+3. Include your CPU or GPU model and Windows build. For CPU readings, the motherboard model and BIOS version help us verify the sensor. For GPU readings, include the graphics driver version if you know it.
+
+joltmon opens the form in your browser without attaching hardware data. Issues are public, so leave out serial numbers and account names.
 
 Automatic temperature selection prefers the GPU, then the hottest available zone. Both CPU and GPU readings appear beside their respective usage labels when available. Pinning a different zone gives it a separate column. The dashboard keeps both temperature rows.
 

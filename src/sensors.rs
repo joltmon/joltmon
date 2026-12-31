@@ -5,7 +5,7 @@ use crate::{
 };
 mod thermal;
 mod view;
-pub(crate) use thermal::{heat_level, ThermalRow};
+pub(crate) use thermal::{heat_level, TemperatureSample, ThermalRow};
 pub use view::{Pin, Row};
 
 use std::{
@@ -115,7 +115,11 @@ fn battery(r: &mut Readings) {
     });
 }
 
-fn gpu_temperature(id: LUID, limit: &std::cell::OnceCell<Option<f64>>) -> Option<f64> {
+fn gpu_temperature(
+    id: LUID,
+    limit: &std::cell::OnceCell<Option<f64>>,
+    probe: bool,
+) -> Option<f64> {
     unsafe {
         let mut open = D3DKMT_OPENADAPTERFROMLUID {
             AdapterLuid: id,
@@ -123,8 +127,9 @@ fn gpu_temperature(id: LUID, limit: &std::cell::OnceCell<Option<f64>>) -> Option
         };
         D3DKMTOpenAdapterFromLuid(&mut open).ok().ok()?;
         // WDDM reports static adapter limits in tenths of a degree Celsius.
-        // Query once for this worker's adapter. Zero denotes an unknown limit.
-        limit.get_or_init(|| {
+        // A successful query returning zero means unknown. A failed query may
+        // just mean the driver was still starting, so leave it retryable.
+        if probe && limit.get().is_none() {
             let mut caps = D3DKMT_ADAPTER_PERFDATACAPS::default();
             let mut query = D3DKMT_QUERYADAPTERINFO {
                 hAdapter: open.hAdapter,
@@ -132,9 +137,10 @@ fn gpu_temperature(id: LUID, limit: &std::cell::OnceCell<Option<f64>>) -> Option
                 pPrivateDriverData: (&mut caps as *mut D3DKMT_ADAPTER_PERFDATACAPS).cast(),
                 PrivateDriverDataSize: size_of::<D3DKMT_ADAPTER_PERFDATACAPS>() as u32,
             };
-            D3DKMTQueryAdapterInfo(&mut query).ok().ok()?;
-            thermal::gpu_max(caps.TemperatureMax)
-        });
+            if D3DKMTQueryAdapterInfo(&mut query).is_ok() {
+                let _ = limit.set(thermal::gpu_max(caps.TemperatureMax));
+            }
+        }
         let mut data = D3DKMT_ADAPTER_PERFDATA::default();
         let mut query = D3DKMT_QUERYADAPTERINFO {
             hAdapter: open.hAdapter,
@@ -197,6 +203,11 @@ pub(crate) fn temperature(c: f64) -> String {
 const POLL: Duration = Duration::from_secs(3);
 const STALE: Duration = Duration::from_secs(10);
 const DEADLINE: Duration = Duration::from_secs(2);
+const REPROBE: Duration = Duration::from_secs(30);
+
+pub(crate) fn sample_expired(age: Duration) -> bool {
+    age >= POLL + DEADLINE + Duration::from_millis(500)
+}
 
 #[derive(Default)]
 struct Agreement {
@@ -242,38 +253,47 @@ enum Provider {
 
 impl Provider {
     fn run(self, stop: Receiver<()>, output: SyncSender<Option<(Instant, Readings)>>) {
-        let pdh = matches!(self, Self::Energy | Self::Zones).then(Pdh::empty);
-        let counter = pdh.as_ref().and_then(|p| {
-            p.add(if self == Self::Energy {
-                w!("\\Energy Meter(*)\\Power")
-            } else {
-                w!("\\Thermal Zone Information(*)\\High Precision Temperature")
-            })
-        });
-        let mut pdh = pdh;
+        let mut pdh = None;
         let gpu_limit = std::cell::OnceCell::new();
-        if let Some(p) = &pdh {
-            p.collect();
-            if !matches!(
-                stop.recv_timeout(Duration::from_secs(1)),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ) {
-                return;
-            }
-        }
+        let mut next_probe = Instant::now();
         loop {
+            // Counter registration can fail during Windows startup. Reopen
+            // only after a sustained absence, on the same background worker.
+            let probe = Instant::now() >= next_probe;
+            if probe {
+                next_probe = Instant::now() + REPROBE;
+                if matches!(self, Self::Energy | Self::Zones) {
+                    let p = Pdh::empty();
+                    let counter = p.add(if self == Self::Energy {
+                        w!("\\Energy Meter(*)\\Power")
+                    } else {
+                        w!("\\Thermal Zone Information(*)\\High Precision Temperature")
+                    });
+                    pdh = counter.map(|c| (p, c));
+                    if let Some((p, _)) = &pdh {
+                        p.collect();
+                        if !matches!(
+                            stop.recv_timeout(Duration::from_secs(1)),
+                            Err(mpsc::RecvTimeoutError::Timeout)
+                        ) {
+                            return;
+                        }
+                    }
+                }
+            }
             let read_start = Instant::now();
             let mut r = Readings::default();
             match self {
                 Self::Battery => battery(&mut r),
                 Self::Gpu(id) => {
-                    if let Some(v) = gpu_temperature(id, &gpu_limit) {
-                        r.temperatures.push(("GPU · WDDM".into(), v));
+                    if let Some(v) = gpu_temperature(id, &gpu_limit, probe) {
+                        r.temperatures.push((thermal::GPU.into(), v));
                     }
                     r.gpu_max = gpu_limit.get().copied().flatten();
                 }
                 Self::Energy | Self::Zones => {
-                    if let (Some(p), Some(c)) = (&mut pdh, counter) {
+                    if let Some((p, c)) = &mut pdh {
+                        let c = *c;
                         if p.collect() {
                             if self == Self::Energy {
                                 r.raw = p.raw_power_pair(c);
@@ -296,6 +316,9 @@ impl Provider {
                                 r.temperatures.sort_by(|a, b| a.0.cmp(&b.0));
                             }
                         }
+                    }
+                    if !r.watts.is_empty() || !r.temperatures.is_empty() {
+                        next_probe = Instant::now() + REPROBE;
                     }
                 }
             }
@@ -329,6 +352,7 @@ struct Slot {
     data: Readings,
     at: Option<Instant>,
     started: Option<Instant>,
+    last_device_temperature: Option<Instant>,
     peaks: std::collections::BTreeMap<String, f64>,
 }
 impl Slot {
@@ -337,18 +361,21 @@ impl Slot {
         self.provider = None;
         self.at = None;
         self.started = None;
+        self.last_device_temperature = None;
         self.data = Readings::default();
     }
     fn tick(&mut self, next: Option<Provider>) -> bool {
         if self.provider != next {
             self.stop();
+            // Start the availability timer even if an old native call is stuck
+            // or Windows cannot start a replacement thread yet.
+            self.provider = next;
+            self.started = next.map(|_| Instant::now());
         }
         let Some(provider) = next else { return false };
         if self.thread.as_ref().is_none_or(|h| h.is_finished()) {
             let (cancel, stop) = mpsc::sync_channel(1);
             let (tx, samples) = mpsc::sync_channel(1);
-            self.provider = next;
-            self.started = Some(Instant::now());
             self.thread = std::thread::Builder::new()
                 .name(format!("joltmon {provider:?}"))
                 .spawn(move || provider.run(stop, tx))
@@ -379,7 +406,7 @@ impl Slot {
     fn timed_out(&self) -> bool {
         self.at.map_or_else(
             || self.started.is_some_and(|t| t.elapsed() >= STALE),
-            |t| t.elapsed() >= POLL + DEADLINE + Duration::from_millis(500),
+            |t| sample_expired(t.elapsed()),
         )
     }
     fn fresh(&self) -> bool {
@@ -439,14 +466,22 @@ impl Hub {
             .tick((power && features::provider(features::BATTERY)).then_some(Provider::Battery));
         self.zones
             .tick((temp && features::provider(features::ZONES)).then_some(Provider::Zones));
+        self.tick_gpu(id, temp && features::provider(features::GPU_TEMP));
+    }
+
+    fn tick_gpu(&mut self, id: Option<LUID>, enabled: bool) {
         if id != self.last_gpu {
             self.gpu.peaks.clear();
             self.last_gpu = id;
         }
-        self.gpu.tick(
-            id.filter(|_| temp && features::provider(features::GPU_TEMP))
-                .map(Provider::Gpu),
-        );
+        if !enabled {
+            self.gpu.stop();
+        } else {
+            self.gpu.tick(id.map(Provider::Gpu));
+            // An enabled GPU row may be blank because adapter discovery failed
+            // before a WDDM reader could even be started.
+            self.gpu.started.get_or_insert_with(Instant::now);
+        }
     }
     #[cfg(test)]
     pub fn age(&self) -> Option<u64> {
@@ -460,6 +495,15 @@ impl Hub {
 
 #[cfg(test)]
 impl Hub {
+    pub(crate) fn fixture_missing_temperatures(&mut self) {
+        for slot in [&mut self.gpu, &mut self.zones] {
+            slot.stop();
+            slot.started = Some(Instant::now() - STALE);
+            slot.at = Some(Instant::now());
+            slot.peaks.clear();
+        }
+    }
+
     pub(crate) fn fixture(&mut self) {
         self.reset();
         let now = Some(Instant::now());
@@ -650,6 +694,9 @@ mod tests {
         assert!(h.rows(false).iter().any(|r| r.value == Some(57.)));
         h.energy.stop();
         h.energy.tick(Some(Provider::Energy));
+        let started = h.energy.started.unwrap();
+        h.energy.tick(Some(Provider::Energy));
+        assert_eq!(h.energy.started, Some(started));
         assert_eq!(h.energy.thread.as_ref().unwrap().thread().id(), thread);
         drop(tx);
         h.energy.thread.take().unwrap().join().unwrap();

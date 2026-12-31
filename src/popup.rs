@@ -237,8 +237,9 @@ struct LayoutKey {
     battery_activity: bool,
     recorder: bool,
     events: usize,
-    selected_event: Option<u64>,
+    selected_event: Option<(u64, usize)>,
     thermal_rows: usize,
+    temperature_report: bool,
 }
 
 impl LayoutKey {
@@ -283,7 +284,11 @@ impl LayoutKey {
                 && m.sensors.battery_info().is_some(),
             recorder: !details && features::enabled(features::RECORDER),
             events: m.recorder.events().len(),
-            selected_event: sensors::selected_event(),
+            selected_event: sensors::selected_event().and_then(|id| {
+                m.recorder.events().iter().take(3).find(|e| e.id == id)
+                    .map(|e| (id, e.contributors(3).len()))
+            }),
+            temperature_report: !details && m.sensors.temperature_report_available(),
             thermal_rows: if !details && enabled(TEMPERATURE) {
                 m.sensors.dashboard_temperatures(&m.cpu_name).len()
             } else {
@@ -460,14 +465,9 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
     let pad = px(PAD, s);
     let narrow = c.w < width(s);
     let col_w = if narrow { c.w - 2 * pad } else { px(COL_W, s) };
-    let thermal_limit = m
-        .sensors
-        .dashboard_temperatures(&m.cpu_name)
-        .iter()
-        .any(|row| {
-            row.current.is_some_and(|c| {
-                crate::sensors::heat_level(c, row.rated, profile.limits[5]) >= 1
-            })
+    let thermal_limit = snap.cpu_limited
+        && m.sensors.temperature_samples(&m.cpu_name)[0].is_some_and(|cpu| {
+            crate::sensors::heat_level(cpu.celsius, cpu.rated, profile.limits[5]) >= 1
         });
     let mut d = Doc::new(c, s, pad, col_w, colors);
 
@@ -537,8 +537,19 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
             colors.gpu,
         );
         d.line(&g.name, "");
-        d.line("VRAM", &capacity(g.vram_used, Some(g.vram_total)));
-        d.thin_bar(g.vram_pct(), colors.vram);
+        let vram = g.vram_pct();
+        let (usage, level) = status(vram, false, profile.limits[2]);
+        let label = if level.is_some() {
+            format!("VRAM · {usage}")
+        } else {
+            "VRAM".into()
+        };
+        d.line(&label, &capacity(g.vram_used, Some(g.vram_total)));
+        let color = match level {
+            Some(level) if level > 0 => colors.load_color(level),
+            _ => colors.vram,
+        };
+        d.thin_bar(vram, color);
         d.line(
             tr!("Shared memory", "Bộ nhớ dùng chung"),
             &size_text(g.shared_used),
@@ -917,6 +928,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     crate::icon::handle(hwnd, msg, wp);
     match msg {
         WM_TIMER if wp.0 == TIMER_TICK => crate::tick(),
+        m if overlay::taskbar_created(m) => {
+            // Explorer forgot the tray icon too. Restore it once per session,
+            // independently of how many taskbars are being recreated.
+            overlay::alerts::shutdown();
+            overlay::alerts::tick();
+        }
         WM_REPOSITION => {
             if let Some(reorder_only) = crate::REPOSITION.take() {
                 overlay::reposition(reorder_only);

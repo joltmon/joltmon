@@ -1,0 +1,47 @@
+name: Missing CPU or GPU temperature
+description: Request temperature support for your hardware.
+title: "[Hardware] Missing temperature on "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Enable **Settings → General → Temperature**. In **Settings → Sensors**, check **ACPI thermal zones** for CPU readings or **GPU temperature (WDDM)** for GPU readings. Wait at least 10 seconds, then check **Current** on the dashboard. A blank **Rated max** alone is normal on many devices.
+
+        Please add your hardware model to the title. This issue will be public. Leave out serial numbers, account names, computer names and full system reports.
+  - type: dropdown
+    id: reading
+    attributes:
+      label: Which temperature is missing?
+      options:
+        - CPU
+        - GPU
+        - Both CPU and GPU
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: CPU or GPU model
+      description: Copy the relevant model names shown on the dashboard. If you have multiple GPUs, list them all.
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: PC or motherboard model and BIOS version
+      description: Especially useful for CPU readings. You can find these in Windows System Information (msinfo32).
+  - type: input
+    id: driver
+    attributes:
+      label: Graphics driver version
+      description: For GPU readings, check the Driver tab for your display adapter in Device Manager.
+  - type: input
+    id: versions
+    attributes:
+      label: joltmon version and Windows build
+      description: See Settings → About in joltmon and run winver in Windows.
+  - type: textarea
+    id: observations
+    attributes:
+      label: What does the dashboard show?
+      description: Include any “No verified sensor” message, dashes or intermittent readings. List the temperature labels and sources from More sensors, if available.

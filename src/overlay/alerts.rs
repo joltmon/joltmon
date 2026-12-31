@@ -17,9 +17,24 @@ thread_local! {
 
 fn wide(dst: &mut [u16], text: &str) {
     dst.fill(0);
-    for (out, c) in dst.iter_mut().zip(text.encode_utf16()) {
-        *out = c;
+    let mut used = 0;
+    for c in text.chars() {
+        let end = used + c.len_utf16();
+        if end >= dst.len() {
+            break;
+        }
+        c.encode_utf16(&mut dst[used..end]);
+        used = end;
     }
+}
+
+#[test]
+fn balloon_text_always_ends_in_nul_and_preserves_surrogate_pairs() {
+    let mut dst = [1; 6];
+    wide(&mut dst, "abc🚀xyz");
+    assert_eq!(String::from_utf16(&dst).unwrap(), "abc🚀\0");
+    wide(&mut dst, "abcd🚀xyz");
+    assert_eq!(String::from_utf16(&dst).unwrap(), "abcd\0\0");
 }
 
 unsafe fn datum() -> Option<NOTIFYICONDATAW> {
@@ -81,20 +96,25 @@ pub(crate) fn tick() {
     }
 }
 
-pub(crate) fn notify(alert: &crate::recorder::Alert) {
+pub(crate) fn notify(alert: &crate::recorder::Alert) -> bool {
     if !enabled(RECORDER) || !enabled(ALERTS) {
-        return;
+        return false;
     }
-    tick();
     unsafe {
         let Some(mut nid) = datum() else {
-            return;
+            return false;
         };
         nid.uFlags = NIF_INFO;
         nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
         wide(&mut nid.szInfoTitle, tr!("joltmon threshold", "Ngưỡng joltmon"));
         wide(&mut nid.szInfo, &alert.text());
-        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        if Shell_NotifyIconW(NIM_MODIFY, &nid).as_bool() {
+            return true;
+        }
+        // The shell may have lost its icon registration before sending
+        // TaskbarCreated. Re-register it on the next timer tick.
+        remove();
+        false
     }
 }
 

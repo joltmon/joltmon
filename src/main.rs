@@ -52,15 +52,18 @@ pub fn tick() {
             }
         }
     });
-    let alert = MONITOR.with(|m| {
-        m.try_borrow_mut()
-            .ok()
-            .and_then(|mut m| m.as_mut().and_then(|m| m.recorder.take_alert()))
-    });
-    if let Some(alert) = alert {
-        overlay::alerts::notify(&alert);
-    }
     overlay::alerts::tick();
+    // Do not hold a borrow across a Windows shell call. Its callback can
+    // re-enter our window procedure and change the notification queue.
+    if let Some(alert) = with_monitor(|m| m.recorder.pending_alert()).flatten() {
+        if overlay::alerts::notify(&alert) {
+            MONITOR.with_borrow_mut(|monitor| {
+                if let Some(m) = monitor {
+                    m.recorder.alert_sent(alert.id);
+                }
+            });
+        }
+    }
     // A taskbar can disappear between discovery and window creation. Retry next tick.
     let _ = overlay::sync();
     overlay::welcome::tick();
@@ -163,6 +166,11 @@ fn run() -> std::result::Result<(), (&'static str, windows::core::Error)> {
         for h in hooks {
             let _ = UnhookWinEvent(h);
         }
+        MONITOR.with_borrow_mut(|monitor| {
+            if let Some(m) = monitor {
+                m.recorder.finish_captures();
+            }
+        });
         history::shutdown();
     }
     Ok(())

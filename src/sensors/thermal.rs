@@ -1,22 +1,47 @@
 //! Per-source session peaks and independently verified thermal limits.
-use super::{features, Hub, Slot};
+use super::{features, Hub, Slot, STALE};
 use crate::metrics::hardware_string;
 use std::sync::OnceLock;
+use std::time::Instant;
 use windows::core::w;
 
 use crate::overlay::displays::Limits;
 
-// Display highlights only. An unknown device limit must stay unknown.
-pub(crate) fn heat_level(celsius: f64, rated: Option<f64>, limits: Limits) -> u8 {
+// Shared by display highlights and the spike recorder.
+fn heat_limits(rated: Option<f64>, limits: Limits) -> (f64, f64) {
     if limits.warning != 0 {
-        return limits.level(celsius * 9.);
+        return (
+            f64::from(limits.warning) / 9.,
+            f64::from(limits.critical) / 9.,
+        );
     }
     let scale = rated.unwrap_or(100.);
-    u8::from(celsius >= scale * 0.80) + u8::from(celsius >= scale * 0.90)
+    (scale * 0.80, scale * 0.90)
 }
 
-const GPU: &str = "GPU · WDDM";
+pub(crate) fn heat_level(celsius: f64, rated: Option<f64>, limits: Limits) -> u8 {
+    if !celsius.is_finite() {
+        return 0;
+    }
+    let (warning, critical) = heat_limits(rated, limits);
+    u8::from(celsius >= warning) + u8::from(celsius >= critical)
+}
+
+pub(super) const GPU: &str = "GPU · WDDM";
 const THRM: &str = r"\_TZ.THRM";
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TemperatureSample {
+    pub at: Instant,
+    pub celsius: f64,
+    pub rated: Option<f64>,
+}
+
+impl TemperatureSample {
+    pub fn critical_limit(self, limits: Limits) -> f64 {
+        heat_limits(self.rated, limits).1
+    }
+}
 
 pub(crate) struct ThermalRow {
     pub label: String,
@@ -59,12 +84,23 @@ impl Slot {
     pub(super) fn observe_temperatures(&mut self) {
         for (name, value) in &self.data.temperatures {
             if value.is_finite() {
+                if name == THRM || name == GPU {
+                    self.last_device_temperature = self.at;
+                }
                 self.peaks
                     .entry(name.clone())
                     .and_modify(|p| *p = p.max(*value))
                     .or_insert(*value);
             }
         }
+    }
+
+    // An empty provider response is still a completed poll. Allow time for
+    // startup or recovery, measured from the last real device reading.
+    fn missing_device_temperature(&self) -> bool {
+        self.last_device_temperature
+            .or(self.started)
+            .is_some_and(|at| at.elapsed() >= STALE)
     }
 
     fn current(&self, key: &str) -> Option<f64> {
@@ -88,6 +124,14 @@ impl Slot {
 }
 
 impl Hub {
+    pub(crate) fn temperature_report_available(&self) -> bool {
+        features::enabled(features::TEMPERATURE)
+            && ((features::provider(features::ZONES)
+                && (!cpu_zone() || self.zones.missing_device_temperature()))
+                || (features::provider(features::GPU_TEMP)
+                    && self.gpu.missing_device_temperature()))
+    }
+
     pub(crate) fn has_cpu_source(&self) -> bool {
         features::provider(features::ZONES) && cpu_zone()
     }
@@ -110,6 +154,24 @@ impl Hub {
 
     pub(crate) fn device_limits(&self, name: &str) -> [Option<f64>; 2] {
         [cpu_max(name), self.gpu.data.gpu_max]
+    }
+
+    /// The UI ticks more often than the providers poll. Preserve the source
+    /// timestamp so the recorder can distinguish a new sample from a redraw.
+    pub(crate) fn temperature_samples(&self, name: &str) -> [Option<TemperatureSample>; 2] {
+        if !features::enabled(features::TEMPERATURE) {
+            return [None; 2];
+        }
+        let values = self.device_temperatures();
+        let limits = self.device_limits(name);
+        let times = [self.zones.at, self.gpu.at];
+        std::array::from_fn(|i| {
+            Some(TemperatureSample {
+                at: times[i]?,
+                celsius: values[i]?,
+                rated: limits[i],
+            })
+        })
     }
 
     pub(crate) fn cpu_zone_selected(&self, label: &str) -> bool {
@@ -161,6 +223,46 @@ impl Hub {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn missing_adapter_gets_a_grace_period_and_disabling_cancels_it() {
+        let mut hub = Hub::default();
+        hub.tick_gpu(None, true);
+        assert!(hub.gpu.started.is_some());
+        assert!(!hub.gpu.missing_device_temperature());
+        hub.gpu.started = Some(Instant::now() - STALE);
+        hub.tick_gpu(None, true);
+        assert!(hub.gpu.missing_device_temperature());
+        hub.tick_gpu(None, false);
+        assert!(!hub.gpu.missing_device_temperature());
+        hub.tick_gpu(None, true);
+        assert!(!hub.gpu.missing_device_temperature());
+    }
+
+    #[test]
+    fn report_waits_for_device_readings_and_ignores_unrelated_zones() {
+        for source in [THRM, GPU] {
+            let mut slot = Slot::default();
+            assert!(!slot.missing_device_temperature());
+            slot.started = Some(Instant::now());
+            assert!(!slot.missing_device_temperature());
+            slot.started = Some(Instant::now() - STALE);
+            slot.at = Some(Instant::now());
+            slot.data.temperatures = vec![("other".into(), 60.), (source.into(), f64::NAN)];
+            slot.observe_temperatures();
+            assert!(slot.missing_device_temperature());
+            slot.data.temperatures = vec![(source.into(), 58.)];
+            slot.observe_temperatures();
+            assert!(!slot.missing_device_temperature());
+            slot.data.temperatures.clear();
+            slot.observe_temperatures();
+            assert!(!slot.missing_device_temperature());
+            slot.last_device_temperature = Some(Instant::now() - STALE);
+            assert!(slot.missing_device_temperature());
+            slot.stop();
+            assert!(!slot.missing_device_temperature());
+        }
+    }
 
     #[test]
     fn temperature_limits_are_model_and_source_specific() {

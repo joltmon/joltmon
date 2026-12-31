@@ -3,11 +3,21 @@ use crate::recorder::{Metric, SpikeEvent};
 
 type Key = (u64, u64);
 thread_local! {
-    static KEYS:RefCell<Vec<Key>>=const{RefCell::new(Vec::new())};
-    static MARKERS:RefCell<Vec<(i32,Key)>>=const{RefCell::new(Vec::new())};
+    static KEYS:RefCell<Vec<(Key,u32)>>=const{RefCell::new(Vec::new())};
+    static MARKERS:RefCell<Vec<(i32,Key,usize)>>=const{RefCell::new(Vec::new())};
 }
 fn key(e: &SpikeEvent) -> Key {
     (e.id, e.started)
+}
+fn chart(metric: Metric) -> usize {
+    match metric {
+        Metric::Cpu => 0,
+        Metric::Gpu => 1,
+        Metric::Ram => 2,
+        Metric::Vram => 3,
+        Metric::Temp | Metric::CpuTemp => 4,
+        Metric::GpuTemp => 5,
+    }
 }
 pub(super) fn visible() -> bool {
     EVENT.get().is_some() || history::with(|s| s.config.apps)
@@ -16,14 +26,30 @@ pub(super) fn reset_markers() {
     MARKERS.with_borrow_mut(Vec::clear);
 }
 pub(super) fn marker(x: i32, e: &SpikeEvent) {
-    MARKERS.with_borrow_mut(|m| m.push((x, key(e))));
+    MARKERS.with_borrow_mut(|m| m.push((x, key(e), chart(e.metric))));
+}
+fn nearest_marker(cursor: i32, current: usize) -> Option<(i32, Key, usize)> {
+    MARKERS.with_borrow(|m| {
+        m.iter()
+            .min_by_key(|(x, _, chart)| ((*x - cursor).abs(), *chart != current))
+            .copied()
+    })
+}
+#[test]
+fn simultaneous_temperature_markers_prefer_the_displayed_device() {
+    assert_eq!(chart(Metric::CpuTemp), 4);
+    assert_eq!(chart(Metric::GpuTemp), 5);
+    MARKERS.replace(vec![(100, (1, 200), 4), (100, (2, 200), 5)]);
+    assert_eq!(nearest_marker(101, 5).unwrap().1, (2, 200));
+    assert_eq!(nearest_marker(101, 4).unwrap().1, (1, 200));
+    reset_markers();
 }
 pub(super) unsafe fn pick_marker() {
     let mut cursor = POINT::default();
     let _ = GetCursorPos(&mut cursor);
     let _ = ScreenToClient(control(GRAPH), &mut cursor);
-    let hit = MARKERS.with_borrow(|m| m.iter().min_by_key(|(x, _)| (*x - cursor.x).abs()).copied());
-    if let Some((x, k)) = hit {
+    let hit = nearest_marker(cursor.x, index(METRIC));
+    if let Some((x, k, _)) = hit {
         if (x - cursor.x).abs() <= scale(6) {
             select(Some(k));
         }
@@ -32,7 +58,7 @@ pub(super) unsafe fn pick_marker() {
 pub(super) unsafe fn choose() {
     let choice = index(EVENTS)
         .checked_sub(1)
-        .and_then(|i| KEYS.with_borrow(|keys| keys.get(i).copied()));
+        .and_then(|i| KEYS.with_borrow(|keys| keys.get(i).map(|&(k, _)| k)));
     select(choice);
 }
 unsafe fn select(choice: Option<Key>) {
@@ -48,14 +74,7 @@ unsafe fn select(choice: Option<Key>) {
         })
         .flatten()
         {
-            let index = match metric {
-                Metric::Cpu => 0,
-                Metric::Gpu => 1,
-                Metric::Ram => 2,
-                Metric::Vram => 3,
-                Metric::Temp => 4,
-            };
-            send(METRIC, CB_SETCURSEL, index, 0);
+            send(METRIC, CB_SETCURSEL, chart(metric), 0);
             send(RANGE, CB_SETCURSEL, 0, 0);
         }
     }
@@ -63,10 +82,16 @@ unsafe fn select(choice: Option<Key>) {
     super::refresh(true);
 }
 pub(super) unsafe fn refresh(force: bool) {
-    let keys = crate::with_monitor(|m| m.recorder.events().iter().map(key).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let keys = crate::with_monitor(|m| {
+        m.recorder
+            .events()
+            .iter()
+            .map(|e| (key(e), e.peak.to_bits()))
+            .collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
     if send(EVENTS, CB_GETDROPPEDSTATE, 0, 0) == 0 && (force || KEYS.with_borrow(|v| *v != keys)) {
-        let selected = keys.iter().position(|k| Some(*k) == EVENT.get());
+        let selected = keys.iter().position(|&(k, _)| Some(k) == EVENT.get());
         if selected.is_none() && EVENT.take().is_some() {
             OFFSET.set(0);
             super::super::layout();

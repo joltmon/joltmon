@@ -633,6 +633,10 @@ unsafe fn paint(hwnd: HWND) {
     let _ = EndPaint(hwnd, &ps);
 }
 
+pub(crate) fn taskbar_created(msg: u32) -> bool {
+    msg != 0 && msg == TASKBAR_CREATED.get()
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     crate::icon::handle(hwnd, msg, wp);
     match msg {
@@ -676,7 +680,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             bars::forget(hwnd);
         }
-        m if m == TASKBAR_CREATED.get() => {
+        m if taskbar_created(m) => {
             reload_displays();
             // A new Explorer has forgotten the appbar registration
             appbar(hwnd, ABM_REMOVE);

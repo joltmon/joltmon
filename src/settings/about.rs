@@ -8,7 +8,6 @@ use crate::gdi::Canvas;
 use policy::{now, Policy};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use updates::Report;
-use windows::Win32::UI::Shell::ShellExecuteW;
 
 pub(super) const HERO: usize = 600;
 const UPDATES: usize = 601;
@@ -426,6 +425,58 @@ fn release_url() -> String {
 }
 
 // Only open fixed project and author URLs. No logs, hardware information or settings in the forms.
+const TEMPERATURE_REPORT: &str = concat!(
+    env!("CARGO_PKG_REPOSITORY"),
+    "/issues/new?template=temperature.yml"
+);
+
+#[cfg(not(test))]
+fn open_link(owner: HWND, target: &str) -> bool {
+    let result = unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            Some(owner),
+            w!("open"),
+            &HSTRING::from(target),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    result.0 as usize > 32
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OPENED_LINK: Cell<Option<String>> = const { Cell::new(None) };
+}
+
+#[cfg(test)]
+fn open_link(_: HWND, target: &str) -> bool {
+    OPENED_LINK.set(Some(target.to_owned()));
+    true
+}
+
+fn link_error() -> &'static str {
+    tr!(
+        "Couldn’t open the link. Check your default browser.",
+        "Không thể mở liên kết. Kiểm tra trình duyệt mặc định."
+    )
+}
+
+pub(crate) fn report_temperature() {
+    let owner = crate::POPUP.get();
+    if !open_link(owner, TEMPERATURE_REPORT) {
+        unsafe {
+            let _ = MessageBoxW(
+                Some(owner),
+                &HSTRING::from(link_error()),
+                crate::identity::NAME,
+                MB_OK | MB_ICONWARNING,
+            );
+        }
+    }
+}
+
 fn url(id: usize) -> Option<&'static str> {
     Some(match id {
         RELEASES => concat!(env!("CARGO_PKG_REPOSITORY"),"/releases"),
@@ -483,22 +534,8 @@ pub(super) unsafe fn click(id: usize) {
         } else {
             target.to_owned()
         };
-        let result = ShellExecuteW(
-            Some(WINDOW.get()),
-            w!("open"),
-            &HSTRING::from(target),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-        if result.0 as usize <= 32 {
-            label(
-                STATUS,
-                tr!(
-                    "Couldn’t open the link. Check your default browser.",
-                    "Không thể mở liên kết. Kiểm tra trình duyệt mặc định."
-                ),
-            );
+        if !open_link(WINDOW.get(), &target) {
+            label(STATUS, link_error());
         }
     }
 }

@@ -162,7 +162,13 @@ The dashboard shows total GPU usage, VRAM, shared memory and the activity chart.
 
 ![Position, network directions and shared warning and critical thresholds](settings-metrics.png)
 
-Most changes take effect immediately. Expand **Taskbar → Position and thresholds**. For each reading, enter both limits with the warning below the critical level. You can switch tabs or displays while editing. An unfinished temperature pair keeps its original unit even if you switch between °C and °F. Choose **Save thresholds** or press **Enter** before closing Settings. If a pair is invalid, joltmon selects the field to correct and shows the range for that reading. Clear both boxes to remove a custom threshold pair. **Restore thresholds** resets all six pairs for all displays and keeps your metric selection. Power highlighting starts off. For CPU and GPU temperatures, blank fields use the dashboard’s automatic colors. The widget and dashboard share your custom temperature thresholds. Changing these limits affects highlighting only.
+Most changes take effect immediately. Expand **Taskbar → Position and thresholds**. For each reading, enter both limits with the warning below the critical level. You can switch tabs or displays while editing. An unfinished temperature pair keeps its original unit even if you switch between °C and °F. Choose **Save thresholds** or press **Enter** before closing Settings. If a pair is invalid, joltmon selects the field to correct and shows the range for that reading. Clear both boxes to remove a custom threshold pair. **Restore thresholds** resets all six pairs for all displays and keeps your metric selection. Power limits only affect highlighting, which starts off. Blank temperature fields use the automatic limits.
+
+The widget, dashboard, **Spike recorder** and **Threshold alerts** share the same critical limits for CPU, GPU, RAM, VRAM and temperature. For RAM and VRAM, joltmon calculates the percentage using the capacity reported with each reading. After a memory upgrade, keep your existing limits. A new spike requires three consecutive critical samples at the new capacity. Older events keep their recorded percentages.
+
+Each metric has its own 60-second cooldown. A spike on one metric can still be recorded while another event is in progress. Temperature spikes require three fresh, consecutive critical readings from the same verified CPU or GPU sensor. In **History**, select a temperature event to see the chart for that device.
+
+If Explorer is restarting, joltmon retries undelivered alerts until their cooldown ends. Changing the Windows clock does not shorten or extend that wait. Disabling a threshold cancels its queued alert.
 
 ## Show network speeds
 
@@ -192,7 +198,9 @@ The dashboard shows battery status, the selected power reading and separate CPU 
 
 **CPU · THRM** identifies a CPU-related firmware zone on [verified hardware](HARDWARE.md#dashboard-temperatures). The CPU limit applies to the processor junction. A firmware zone can lag or differ from junction temperature. **No verified sensor** means joltmon cannot link a firmware sensor to the CPU on this PC. A dash in **Current** means there is no fresh reading. A processor can have a known rated limit even when its current temperature is unavailable.
 
-CPU, GPU and RAM load use the shared warning and critical colors, starting at 60% and 85% by default. With no custom temperature limits, **Current** and **Peak** are highlighted at 80% and 90% of the rated maximum in Celsius. Where the rating is unknown, the visual thresholds are 80°C and 90°C. These are display preferences only. **Taskbar → Position and thresholds** overrides them for all displays. Switching to Fahrenheit preserves the same limits.
+If an enabled reader still has no CPU or GPU reading after 10 seconds, choose **Report missing temperature on GitHub** below the table. The link appears immediately for a CPU without a verified mapping. You can also [open the hardware support form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml) directly. No hardware details are filled in automatically. Enter only what you want to share publicly.
+
+CPU, GPU, RAM and VRAM load use the shared warning and critical colors, starting at 60% and 85% by default. With no custom temperature limits, **Current** and **Peak** are highlighted at 80% and 90% of the rated maximum in Celsius. Where the rating is unknown, the thresholds are 80°C and 90°C. Only current readings can trigger a spike. **Taskbar → Position and thresholds** overrides the limits for all displays. Switching to Fahrenheit preserves the same limits.
 
 | Taskbar label | Reading |
 | --- | --- |
@@ -233,9 +241,11 @@ Open **Settings → About → Check for updates**. Choose **View** to read the r
 
 **Check GitHub daily for updates** and **Include beta releases** default to off. Enable the second option to see future beta tags, even when GitHub lists them as regular releases. Daily checks run only while joltmon is open. Updates download only when you choose **Update & restart**.
 
-**Spike recorder**, **Threshold alerts**, **App ranking**, **Disk space (C:)** and **CPU core bars** default to off. The recorder stores a rolling 30-second buffer and up to 20 local spike events with 30 seconds before and after the trigger. Click an event on the dashboard to expand its top contributors and capture coverage. Alerts require the recorder and show a notification when a new event starts; clicking it opens the dashboard. Turn the recorder off to delete `%LOCALAPPDATA%\joltmon\events.bin`.
+**Spike recorder**, **Threshold alerts**, **App ranking**, **Disk space (C:)** and **CPU core bars** default to off. The recorder stores a rolling 30-second buffer and up to 20 local spike events with up to 30 seconds before and after the trigger. Click an event on the dashboard to expand its top contributors and capture coverage. Alerts require the recorder and show a notification when a new event starts. Click the notification to open the dashboard. Turning off the recorder also disables alerts and deletes `%LOCALAPPDATA%\joltmon\events.bin`.
 
-The dashboard's **CPU performance** line shows effective speed relative to nominal (`% Processor Performance`). Under sustained load, a persistent reading below 90% is labeled as a clock/power limit or a thermal limit after three samples. **Commit charge** shows Windows virtual-memory commitment, and **Disk activity** shows busy time, queue length and average response time. **Click CPU, GPU or RAM** to open the Apps tab sorted by that resource. Apps also shows dedicated GPU memory, and the status line includes system commit pressure.
+If **General** shows a spike recording warning, check free disk space and close any program holding `events.bin` open. joltmon retries while it runs. Keep it open until the warning clears to save new events held in memory.
+
+The dashboard's **CPU performance** line shows effective speed relative to nominal (`% Processor Performance`). Under sustained load, three consecutive readings below 90% trigger a slowdown message. **Thermal or power limit** appears only when a verified CPU sensor also reaches its warning threshold. **Commit charge** shows Windows virtual-memory commitment, and **Disk activity** shows busy time, queue length and average response time. **Click CPU, GPU or RAM** to open the Apps tab sorted by that resource. Apps also shows dedicated GPU memory, and the status line includes system commit pressure.
 
 On a laptop, **Battery** shows charge, state, power draw and an estimated time left from the recent discharge average and Windows remaining capacity. With the recorder enabled, **App activity (est.)** lists the relative share of observed CPU/GPU activity for top apps during unplugged samples; it is not a measured per-app wattage.
 

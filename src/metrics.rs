@@ -86,6 +86,17 @@ impl Snapshot {
     pub fn main_gpu(&self) -> Option<&GpuStat> {
         self.main_gpu.and_then(|i| self.gpus.get(i))
     }
+
+    /// Widget and spike thresholds share this order and the current sample's capacities.
+    pub fn usage_percentages(&self) -> [Option<f32>; 4] {
+        let gpu = self.main_gpu();
+        [
+            self.cpu,
+            gpu.and_then(|g| g.util),
+            gpu.and_then(GpuStat::vram_pct),
+            self.ram_pct(),
+        ]
+    }
 }
 
 fn pct(used: u64, total: u64) -> Option<f32> {
@@ -176,6 +187,7 @@ impl Monitor {
             self.pdh.set_core_bars(utility);
         }
         if self.snap.utility != utility {
+            self.recorder.cpu_mode_changed();
             self.snap.cpu = None;
             self.snap.utility = utility;
             self.snap.cores.clear();
@@ -458,7 +470,11 @@ impl Monitor {
             .copied()
             .find(|&i| Some(self.adapters[i].id) == self.main_gpu_id)
             .or_else(|| candidates.first().copied());
-        self.main_gpu_id = s.main_gpu.map(|i| self.adapters[i].id);
+        let next_gpu = s.main_gpu.map(|i| self.adapters[i].id);
+        if self.main_gpu_id != next_gpu {
+            self.recorder.gpu_changed();
+            self.main_gpu_id = next_gpu;
+        }
         s.gpus = gpus;
 
         push(&mut self.cpu_hist, s.cpu.unwrap_or(f32::NAN));

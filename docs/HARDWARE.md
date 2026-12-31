@@ -64,9 +64,13 @@ The dashboard shows **No verified sensor** on PCs without a confirmed CPU mappin
 
 The **Current** and **Peak** numbers for **CPU · THRM** reflect the firmware zone. AMD lists a [100°C maximum operating junction temperature for the Ryzen AI Max+ 395](https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-ai-max-series/amd-ryzen-ai-max-plus-395.html). The two measurements may differ. Other CPU models show a dash until their ratings are verified.
 
-The GPU row uses WDDM for the main adapter. joltmon reads [TemperatureMax from the adapter capabilities](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdatacaps) once when the GPU reader starts. The tested Radeon 8060S returned zero, so its rated maximum stays blank (—). The CPU rating is never substituted.
+The GPU row uses WDDM for the main adapter. joltmon reads [TemperatureMax from the adapter capabilities](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdatacaps) when the GPU reader starts and caches a successful response. The tested Radeon 8060S returned zero, so its rated maximum stays blank (—). The CPU rating is never substituted.
+
+If Windows fails to return the adapter capabilities, joltmon retries the query after 30 seconds. It also reopens the Windows thermal zone counter after 30 seconds without readings. Leave joltmon running while a driver finishes starting. The report link disappears when all enabled device readings recover.
 
 ## Help expand coverage
+
+[Request CPU or GPU temperature support on GitHub](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml). Please include the affected processor or graphics card model and what appears in **Current** and **More sensors**. A motherboard model and BIOS version help us verify CPU thermal zones. A graphics driver version helps us investigate missing GPU readings. Some firmware and drivers expose no usable temperature to Windows.
 
 Intel systems, discrete NVIDIA cards, additional AMD designs, a second physical desktop and machines without a battery still need independent coverage. Windows on ARM and 32-bit Windows are outside this build target.
 
