@@ -42,7 +42,7 @@ CURRENT = pinned_release(os.environ["CURRENT_RELEASE"])
 PREVIOUS = pinned_release(os.environ["PREVIOUS_RELEASE"]) if os.getenv("PREVIOUS_RELEASE") else None
 
 # Native Settings control IDs shared by the published builds.
-GENERAL, ABOUT = 100, 104
+GENERAL, ABOUT, LEGACY_ABOUT = 100, 105, 104
 DISK_SPACE = 207
 VERSION, STATUS, CHECK, RELEASE_LINK = 600, 602, 603, 604
 INCLUDE_BETA, INSTALL = 620, 623
@@ -155,8 +155,15 @@ def check_offer(settings, tag, expected_tag):
         raise RuntimeError(f"Expected an offer for {expected_tag}")
 
 
+def open_about(settings):
+    # History took slot 104 in v1.1.0. Older installs still use it for About.
+    click(settings, ABOUT if child(settings, ABOUT) else LEGACY_ABOUT)
+    if not visible(child(settings, CHECK)):
+        raise RuntimeError("About did not show the update controls")
+
+
 def check_channels(settings, release, beta_only):
-    click(settings, ABOUT)
+    open_about(settings)
     newer = CURRENT.tag if release == PREVIOUS else None
     for beta in (False, True):
         set_checked(settings, INCLUDE_BETA, beta)
@@ -223,7 +230,7 @@ def restarted_settings(exe, release, previous_pid):
     click(settings, GENERAL)
     if not checked(settings, DISK_SPACE):
         raise RuntimeError("App preference lost on restart")
-    click(settings, ABOUT)
+    open_about(settings)
     if read_label(settings, VERSION) != f"{release.product} {release.tag} · MIT" or not checked(settings, INCLUDE_BETA):
         raise RuntimeError("Unexpected running version or beta preference after restart")
     return settings
