@@ -41,6 +41,8 @@ const INFO: usize = 401;
 const SEARCH: usize = 402;
 const LIST: usize = 403;
 const STATUS: usize = 404;
+const CLEAR_SEARCH: usize = 405;
+const SEARCH_LABEL: usize = 406;
 const ABOUT: u32 = 103;
 const HISTORY: u32 = 104;
 const PAGES: [u32; 6] = [0, DISPLAYS, SOURCES, APPS, HISTORY, ABOUT];
@@ -133,14 +135,14 @@ fn options() -> [(&'static str, &'static str); 10] {
         (
             tr!("Power", "Công suất"),
             tr!(
-                "Battery and available power meters in watts",
+                "Show battery status and power use in watts",
                 "Pin và công suất đo được theo watt"
             ),
         ),
         (
             tr!("Temperature", "Nhiệt độ"),
             tr!(
-                "Show CPU and GPU temperatures where supported",
+                "Show supported CPU and GPU temperatures",
                 "Hiện nhiệt độ CPU và GPU khi được hỗ trợ"
             ),
         ),
@@ -161,21 +163,21 @@ fn options() -> [(&'static str, &'static str); 10] {
         (
             tr!("App ranking", "Xếp hạng ứng dụng"),
             tr!(
-                "Compare resource use while the Apps tab is open",
+                "Show the Apps tab and sample usage while it’s open",
                 "So sánh tài nguyên khi mở thẻ Ứng dụng"
             ),
         ),
         (
             tr!("Network speeds", "Tốc độ mạng"),
             tr!(
-                "Show download and upload speeds on the taskbar",
+                "Show download and upload speeds",
                 "Hiển thị tốc độ tải xuống và tải lên trên thanh tác vụ"
             ),
         ),
         (
             tr!("CPU core bars", "Thanh từng lõi CPU"),
             tr!(
-                "Show activity for each logical processor on the dashboard",
+                "Show one bar per logical processor on the dashboard",
                 "Hiển thị hoạt động từng bộ xử lý logic trên bảng điều khiển"
             ),
         ),
@@ -189,15 +191,15 @@ fn options() -> [(&'static str, &'static str); 10] {
         (
             tr!("Spike recorder", "Ghi nhận đợt tăng vọt"),
             tr!(
-                "Keep recent spikes and top apps locally (30s before/after)",
-                "Lưu các đợt tăng vọt và ứng dụng chính trên máy (30 giây trước/sau)"
+                "Save top apps locally for 30 seconds before and after spikes",
+                "Lưu ứng dụng trên máy 30 giây trước và sau đợt tăng vọt"
             ),
         ),
         (
             tr!("Threshold alerts", "Cảnh báo ngưỡng"),
             tr!(
-                "Notify when a critical threshold stays exceeded; requires Spike recorder",
-                "Thông báo khi vượt ngưỡng nguy cấp; cần bật Ghi nhận đợt tăng vọt"
+                "Alert on sustained high usage. Requires Spike recorder.",
+                "Báo khi vượt ngưỡng lâu. Cần bật ghi đợt tăng vọt."
             ),
         ),
     ]
@@ -256,6 +258,7 @@ unsafe fn init() -> Result<()> {
     for i in [3, 6, 2] {
         add_option(i)?;
     }
+    add(SEARCH_LABEL, w!("STATIC"), "", WINDOW_STYLE(0x200))?; // SS_CENTERIMAGE
     add(
         SEARCH,
         w!("EDIT"),
@@ -263,6 +266,7 @@ unsafe fn init() -> Result<()> {
         WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
     )?;
     send(SEARCH, EM_SETLIMITTEXT, 255, 0);
+    add(CLEAR_SEARCH, w!("BUTTON"), "", WS_TABSTOP)?;
     add(
         LIST,
         WC_LISTVIEWW,
@@ -310,12 +314,8 @@ unsafe fn localize() {
         label(CHECK + i, name);
         label(NOTE + i, note);
     }
-    send(
-        SEARCH,
-        EM_SETCUEBANNER,
-        1,
-        HSTRING::from(tr!("Search…", "Tìm kiếm…")).as_ptr() as isize,
-    );
+    label(SEARCH_LABEL, tr!("Search apps", "Tìm ứng dụng"));
+    label(CLEAR_SEARCH, tr!("Clear search", "Xóa tìm kiếm"));
     preferences::localize();
 }
 unsafe fn fonts() {
@@ -323,22 +323,24 @@ unsafe fn fonts() {
         Font::new(scale(15), 400),
         Font::new(scale(23), 600),
         Font::new(scale(15), 600),
+        Font::new(scale(17), 600),
+        Font::new(scale(14), 400),
     ];
     for id in (NAV..NAV + PAGES.len())
         .chain(CHECK..CHECK + OPTIONS.len())
         .chain(NOTE..NOTE + OPTIONS.len())
-        .chain(TITLE..=STATUS)
+        .chain(TITLE..=SEARCH_LABEL)
         .chain(preferences::controls())
         .chain(about::CONTROLS)
         .chain(timeline::IDS)
     {
         let index = if id == TITLE {
             1
-        } else if id < NOTE
-            || id == preferences::START
-            || preferences::heading(id)
-            || about::heading(id)
-        {
+        } else if about::heading(id) {
+            3
+        } else if id == STATUS || about::muted(id) || (NOTE..NOTE + OPTIONS.len()).contains(&id) {
+            4
+        } else if id < NOTE || id == preferences::START || preferences::heading(id) {
             2
         } else {
             0
@@ -348,7 +350,7 @@ unsafe fn fonts() {
     FONTS.replace(fonts);
 }
 fn description_x() -> i32 {
-    scale(246)
+    scale(tr!(246, 282))
 }
 
 unsafe fn layout() {
@@ -370,24 +372,24 @@ unsafe fn position_controls(r: RECT) {
         place(
             NAV + i,
             scale(24) + brand + slot as i32 * step,
-            scale(18),
+            scale(13),
             step - scale(8),
-            scale(36),
+            scale(40),
         );
     }
-    place(TITLE, scale(24), scale(72), width, scale(36));
+    place(TITLE, scale(24), scale(78), width, scale(32));
     place(
         INFO,
         scale(24),
-        scale(105),
+        scale(111),
         width,
-        scale(if matches!(page(), 0 | DISPLAYS) {
-            24
-        } else {
-            40
-        }),
+        scale(if page() == SOURCES { 38 } else { 24 }),
     );
-    let step = if r.bottom < scale(676) { 30 } else { 33 };
+    let step = match page() {
+        0 => preferences::general_step(r.bottom),
+        DISPLAYS if r.bottom >= scale(582) => 33,
+        _ => 30,
+    };
     for (i, row) in [
         (0, 0),
         (1, 1),
@@ -400,20 +402,42 @@ unsafe fn position_controls(r: RECT) {
         (6, 11),
     ] {
         let y = scale(preferences::general_y(row, step));
-        place(CHECK + i, scale(24), y, scale(207), scale(29));
+        place(
+            CHECK + i,
+            scale(24),
+            y,
+            description_x() - scale(38),
+            scale(29),
+        );
         place(
             NOTE + i,
             description_x(),
-            y + scale(5),
+            y + scale(6),
             width + scale(24) - description_x(),
-            scale(29),
+            scale(22),
         );
     }
-    preferences::layout(width, step);
-    about::layout(width, r.bottom);
+    preferences::layout(width, step, r.bottom);
     timeline::layout(width, r.bottom);
-    place(SEARCH, scale(24), scale(155), width, scale(28));
-    place(LIST, scale(24), scale(195), width, r.bottom - scale(277));
+    place(SEARCH_LABEL, scale(24), scale(148), scale(110), scale(31));
+    place(
+        SEARCH,
+        scale(140),
+        scale(150),
+        width - scale(264),
+        scale(27),
+    );
+    place(
+        CLEAR_SEARCH,
+        scale(24) + width - scale(136),
+        scale(148),
+        scale(136),
+        scale(31),
+    );
+    place(LIST, scale(24), scale(192), width, r.bottom - scale(274));
+    if page() == APPS {
+        fit_app_column(width);
+    }
     let footer = scale(if page() == APPS {
         68
     } else if step == 30 && matches!(page(), 0 | DISPLAYS) {
@@ -421,12 +445,12 @@ unsafe fn position_controls(r: RECT) {
     } else {
         48
     });
-    let status_width = if page() == ABOUT {
-        width - scale(208)
+    if page() == ABOUT {
+        about::layout(width, r.bottom);
     } else {
-        width
-    };
-    place(STATUS, scale(24), r.bottom - footer, status_width, footer);
+        place(STATUS, scale(24), r.bottom - footer, width, footer);
+    }
+    let _ = InvalidateRect(Some(WINDOW.get()), None, true);
 }
 
 unsafe fn setup() {
@@ -442,6 +466,14 @@ unsafe fn setup() {
         let _ = InvalidateRect(Some(control(NAV + i)), None, false);
     }
 }
+unsafe fn fit_app_column(width: i32) {
+    let other: i32 = (1..columns().len())
+        .map(|i| send(LIST, LVM_GETCOLUMNWIDTH, i, 0) as i32)
+        .sum();
+    let name = (width - other - scale(21)).max(scale(columns()[0].1));
+    send(LIST, LVM_SETCOLUMNWIDTH, 0, name as isize);
+}
+
 unsafe fn headers() {
     while send(LIST, LVM_DELETECOLUMN, 0, 0) != 0 {}
     if page() != APPS {
@@ -461,13 +493,17 @@ unsafe fn headers() {
         let mut wide: Vec<_> = title.encode_utf16().chain([0]).collect();
         let column = LVCOLUMNW {
             mask: LVCF_TEXT | LVCF_WIDTH | LVCF_FMT,
-            cx: scale(width),
+            cx: scale(width)
+                .max(send(LIST, LVM_GETSTRINGWIDTHW, 0, wide.as_ptr() as isize) as i32 + scale(20)),
             pszText: PWSTR(wide.as_mut_ptr()),
             fmt: if right { LVCFMT_RIGHT } else { LVCFMT_LEFT },
             ..Default::default()
         };
         send(LIST, LVM_INSERTCOLUMNW, i, &column as *const _ as isize);
     }
+    let mut r = RECT::default();
+    let _ = GetWindowRect(control(LIST), &mut r);
+    fit_app_column(r.right - r.left);
 }
 
 unsafe fn navigate(next: u32) {
@@ -482,12 +518,27 @@ unsafe fn navigate(next: u32) {
         SOURCES => tr!("Hardware sensors", "Cảm biến phần cứng"),
         _ => tr!("General settings", "Cài đặt chung"),
     };
-    let help=match next{
-        HISTORY=>tr!("History stays on this PC. App names are optional. Manage the separate spike recorder in General.","Lịch sử chỉ lưu trên máy này. Lưu tên ứng dụng là tùy chọn. Quản lý ghi sự kiện riêng trong Chung."),
-        APPS=>tr!("Select a column to sort apps by resource use. Count shows how many instances share the same name.","Chọn một cột để xếp hạng. Số lượng cho biết số phiên bản có cùng tên."),
-        DISPLAYS=>tr!("One layout and set of readings for all displays.","Dùng chung bố cục và chỉ số trên mọi màn hình."),
-        SOURCES=>tr!("Choose shared sensor sources. Pinned readings stay selected even when unavailable.","Chọn chỉ số dùng trên mọi thanh tác vụ. Nguồn đã ghim vẫn được chọn khi mất dữ liệu."),
-        _=>tr!("These settings apply to all displays. Choose shared readings under Taskbar.","Các tùy chọn áp dụng cho mọi màn hình. Tùy chỉnh chỉ số trong Thanh tác vụ."),
+    let help = match next {
+        HISTORY => tr!(
+            "History stays on this PC. Manage spike recording in General.",
+            "Lịch sử lưu trên máy này. Quản lý ghi đợt tăng vọt trong mục Chung."
+        ),
+        APPS => tr!(
+            "Select a column to sort. Count shows how many processes share an app name.",
+            "Chọn một cột để xếp hạng. Số lượng cho biết số phiên bản có cùng tên."
+        ),
+        DISPLAYS => tr!(
+            "Choose the readings and appearance for all taskbars.",
+            "Dùng chung bố cục và chỉ số trên mọi màn hình."
+        ),
+        SOURCES => tr!(
+            "Choose a source for each reading. A pinned source stays selected if it goes offline.",
+            "Chọn chỉ số dùng trên mọi thanh tác vụ. Nguồn đã ghim vẫn được chọn khi mất dữ liệu."
+        ),
+        _ => tr!(
+            "Choose what to monitor on all displays. Customize the widget in Taskbar.",
+            "Áp dụng cho mọi màn hình. Tùy chỉnh tiện ích trong Thanh tác vụ."
+        ),
     };
     if next != page() {
         viewport::top();
@@ -510,6 +561,9 @@ unsafe fn navigate(next: u32) {
     label(INFO, help);
     preferences::show_page(next);
     show(SEARCH, active);
+    show(SEARCH_LABEL, active);
+    show(CLEAR_SEARCH, active);
+    let _ = EnableWindow(control(CLEAR_SEARCH), false);
     show(LIST, active);
     label(STATUS, "");
     preferences::sync();
@@ -526,13 +580,18 @@ unsafe fn navigate(next: u32) {
 }
 
 unsafe fn recorder_status(force: bool) {
-    let Some(note) = crate::with_monitor(|m| m.recorder.storage_notice()) else { return };
+    let Some(note) = crate::with_monitor(|m| m.recorder.storage_notice()) else {
+        return;
+    };
     let previous = SESSION.with_borrow_mut(|s| std::mem::replace(&mut s.storage_notice, note));
     if force || previous != note {
-        label(STATUS, note.unwrap_or(tr!(
-            "Changes are saved automatically on this PC.",
-            "Thay đổi được lưu tự động trên máy này."
-        )));
+        label(
+            STATUS,
+            note.unwrap_or(tr!(
+                "Changes are saved automatically on this PC.",
+                "Thay đổi được lưu tự động trên máy này."
+            )),
+        );
     }
 }
 
@@ -734,9 +793,13 @@ unsafe fn command(h: HWND, id: usize, code: u32) {
         }
     } else if preferences::controls().contains(&id) {
         preferences::command(id, code);
+    } else if page() == APPS && id == CLEAR_SEARCH && code == BN_CLICKED {
+        let _ = SetFocus(Some(control(SEARCH)));
+        label(SEARCH, "");
     } else if page() == APPS && id == SEARCH && code == EN_CHANGE {
         let mut buf = [0u16; 256];
         let n = GetWindowTextW(control(SEARCH), &mut buf) as usize;
+        let _ = EnableWindow(control(CLEAR_SEARCH), n != 0);
         SESSION.with_borrow_mut(|s| {
             if let Some(v) = &mut s.view {
                 v.search = String::from_utf16_lossy(&buf[..n]).trim().to_lowercase();
@@ -868,11 +931,11 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
         };
         c.rounded(rect(0), scale(5), if focused { ink_active } else { bg });
         let fill = if selected {
-            crate::gdi::blend(ink_active, bg, 0.14)
+            crate::gdi::blend(ink_active, bg, 0.10)
         } else if hot {
-            palette.track
-        } else {
             palette.panel
+        } else {
+            bg
         };
         c.rounded(rect(if focused { scale(2) } else { 1 }), scale(4), fill);
         if selected {
@@ -887,32 +950,21 @@ unsafe fn draw_control(item: &NMCUSTOMDRAW) -> LRESULT {
         let font = Font::new(scale(15), if selected { 600 } else { 400 });
         c.font(&font);
         let raw = tabs()[id - NAV];
-        let label = raw.replace('&', "");
-        let (w, h) = c.measure(&label);
+        let w = c.caption_width(raw);
         let glyph = [
             "\u{e713}", "\u{e7f4}", "\u{e9d9}", "\u{e71d}", "\u{e81c}", "\u{e946}",
         ][id - NAV];
         let icon = Font::with_face(scale(15), 400, "Segoe MDL2 Assets");
         let ink = if selected { ink_active } else { palette.text };
         let mut x = (c.w - w) / 2;
-        let y = (c.h - h) / 2;
-        if x > scale(20) {
+        if x > scale(17) {
             x += scale(12);
             c.font(&icon);
             c.text(x - scale(24), (c.h - c.measure(glyph).1) / 2, glyph, ink);
             c.font(&font);
         }
-        c.text(x, y, &label, ink);
-        if SendMessageW(item.hdr.hwndFrom, WM_QUERYUISTATE, None, None).0 & UISF_HIDEACCEL as isize
-            == 0
-        {
-            if let Some((before, key)) = raw.split_once('&') {
-                if let Some(letter) = key.chars().next() {
-                    let width = c.measure(&letter.to_string()).0;
-                    c.fill(x + c.measure(before).0, y + h - 1, width, 1, ink);
-                }
-            }
-        }
+        let x = x.max(0);
+        c.caption(x, c.w - x, raw, ink, appearance::cues(item.hdr.hwndFrom));
         c.release_font();
     }
     c.blit(item.hdc);
@@ -928,11 +980,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         {
             return appearance::background(h, msg, w, l);
         }
-        WM_DRAWITEM if matches!(w.0,timeline::GRAPH|timeline::DETAIL) && l.0 != 0 => {
+        WM_DRAWITEM if matches!(w.0, timeline::GRAPH | timeline::DETAIL) && l.0 != 0 => {
             timeline::draw(&*(l.0 as *const DRAWITEMSTRUCT));
             return LRESULT(1);
         }
-        WM_DRAWITEM if w.0 == about::HERO && l.0 != 0 => {
+        WM_DRAWITEM if about::drawn(w.0) && l.0 != 0 => {
             about::draw(&*(l.0 as *const DRAWITEMSTRUCT));
             return LRESULT(1);
         }
@@ -1095,6 +1147,42 @@ unsafe fn open(display: u64) {
 }
 
 #[cfg(test)]
+unsafe fn capture(name: &str) {
+    use windows::Win32::Graphics::Gdi::*;
+    let Some(dest) = std::env::var_os("JOLTMON_CAPTURE") else {
+        return;
+    };
+    let mut rect = RECT::default();
+    GetClientRect(WINDOW.get(), &mut rect).unwrap();
+    let mut layer = crate::gdi::Layer::new(rect.right, rect.bottom).unwrap();
+    let dc = layer.canvas().test_dc();
+    SendMessageW(
+        WINDOW.get(),
+        WM_ERASEBKGND,
+        Some(WPARAM(dc.0 as usize)),
+        None,
+    );
+    let mut outer = RECT::default();
+    GetWindowRect(WINDOW.get(), &mut outer).unwrap();
+    let mut origin = POINT::default();
+    let _ = ClientToScreen(WINDOW.get(), &mut origin);
+    let _ = SetViewportOrgEx(dc, outer.left - origin.x, outer.top - origin.y, None);
+    SendMessageW(
+        WINDOW.get(),
+        WM_PRINT,
+        Some(WPARAM(dc.0 as usize)),
+        Some(LPARAM((PRF_CLIENT | PRF_CHILDREN) as isize)),
+    );
+    let mut bytes = Vec::new();
+    for p in layer.pixels().unwrap() {
+        bytes.extend_from_slice(&p.to_le_bytes());
+    }
+    let file =
+        std::path::PathBuf::from(dest).join(format!("{name}-{}-{}.bgra", rect.right, rect.bottom));
+    std::fs::write(file, bytes).unwrap();
+}
+
+#[cfg(test)]
 pub unsafe fn exercise(menu_change: impl Fn()) {
     assert!(!WINDOW.get().is_invalid());
     assert!(IsWindowVisible(WINDOW.get()).as_bool());
@@ -1192,6 +1280,36 @@ pub unsafe fn exercise(menu_change: impl Fn()) {
     click(NAV + 3);
     assert!(SESSION.with_borrow(|s| s.view.as_ref().is_some_and(|v| !v.search.is_empty())));
     assert_eq!(send(LIST, LVM_GETITEMCOUNT, 0, 0), 0);
+    assert!(
+        windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(control(CLEAR_SEARCH))
+            .as_bool()
+    );
+    click(CLEAR_SEARCH);
+    assert!(send(LIST, LVM_GETITEMCOUNT, 0, 0) > 0);
+    if std::env::var_os("JOLTMON_CAPTURE").is_some() {
+        SESSION.with_borrow_mut(|s| {
+            s.data.apps = ["Editor.exe", "Browser.exe", "CanvasLab.exe", "Studio.exe"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let mut app = crate::apps::App {
+                        name: name.into(),
+                        count: i + 1,
+                        access: Access::Complete,
+                        ..Default::default()
+                    };
+                    app.usage.cpu = Some([3.2, 4.5, 7.4, 1.6][i]);
+                    app.usage.memory = Some(((i + 1) * 347 * 1048576) as f64);
+                    app.usage.read = Some((i * 3584) as f64);
+                    app.usage.write = Some(1024.);
+                    app
+                })
+                .collect();
+        });
+        render();
+        capture("apps");
+    }
+    label(SEARCH, "no_such_image_joltmon_test");
     let _ = ShowWindow(WINDOW.get(), SW_MINIMIZE);
     refresh();
     assert!(SESSION.with_borrow(|s| s.paused

@@ -34,15 +34,39 @@ unsafe fn text(id: usize) -> String {
 // Runs inside overlay::tests::isolated_windows_session, on a private desktop
 // with two stand-in taskbars and a disposable HKCU.
 pub(in crate::settings) unsafe fn exercise(menu_change: impl Fn()) {
+    // Use the same fictional readings as the popup, before the tests change
+    // the skin and monitor selection. Restore the original sampler afterward.
+    let previous = std::env::var_os("JOLTMON_CAPTURE")
+        .map(|_| crate::MONITOR.replace(Some(crate::popup::preview_monitor())));
+    if previous.is_some() {
+        sync();
+        capture("general-default");
+        click(NAV + 1);
+        capture("taskbar");
+        click(NAV + 2);
+        capture("sensors");
+        crate::MONITOR
+            .with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture_missing_temperatures());
+        refresh();
+        capture("sensors-missing");
+        click(NAV);
+    }
     pick(LANGUAGE, 2);
     assert!(i18n::lang() == i18n::Lang::Vi);
     assert_eq!(text(TITLE), "Cài đặt chung");
+    capture("general-vi");
     click(NAV + 1);
     assert!(text(TITLE).contains("màn hình"));
+    capture("taskbar-vi");
     click(NAV);
     pick(LANGUAGE, 1);
     assert_eq!(text(TITLE), "General settings");
     click(ADVANCED);
+    capture("advanced");
+    if let Some(previous) = previous {
+        crate::MONITOR.replace(previous);
+        sync();
+    }
     let _ = SetFocus(Some(control(ADVANCED)));
     for (from, to) in [(ADVANCED, CHECK + 3), (CHECK + 3, CHECK + 6)] {
         assert!(dialog(&MSG {
@@ -110,12 +134,18 @@ pub(in crate::settings) unsafe fn exercise(menu_change: impl Fn()) {
         )
         .ok()
         .unwrap();
-        assert!(!autostart::installed(), "stale registration must not take over");
+        assert!(
+            !autostart::installed(),
+            "stale registration must not take over"
+        );
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(&exe, b"test fixture").unwrap();
         autostart::initialize();
         sync();
-        assert!(autostart::other_copy(), "launch must not silently change startup");
+        assert!(
+            autostart::other_copy(),
+            "launch must not silently change startup"
+        );
         assert_eq!(text(USE_COPY), "Repair startup");
         click(USE_COPY);
         assert!(!autostart::other_copy());
@@ -245,6 +275,7 @@ pub(in crate::settings) unsafe fn exercise(menu_change: impl Fn()) {
     pick(MODE, 2);
     assert_eq!(active(&displays::inventory()), vec![1]);
     click(LIMITS);
+    capture("thresholds");
     pick(POSITION, 1);
     pick(INSET, 2);
     pick(COLORS, 1);
@@ -340,6 +371,16 @@ pub(in crate::settings) unsafe fn exercise(menu_change: impl Fn()) {
     assert_eq!(page(), SOURCES);
     assert_eq!(index(SOURCE), 0);
     assert!(send(SOURCE, CB_GETCOUNT, 0, 0) > 15);
+    crate::MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture_missing_temperatures());
+    refresh();
+    assert!(IsWindowVisible(control(REPORT)).as_bool());
+    click(REPORT);
+    assert_eq!(
+        about::OPENED_LINK.take().as_deref(),
+        Some("https://github.com/joltmon/joltmon/issues/new?template=temperature.yml")
+    );
+    crate::MONITOR.with_borrow_mut(|m| m.as_mut().unwrap().sensors.fixture());
+    refresh();
     pick(SOURCE, 3);
     pick(SOURCE + 1, 1);
     let pins = crate::sensors::Hub::default();
@@ -355,6 +396,7 @@ pub(in crate::settings) unsafe fn exercise(menu_change: impl Fn()) {
     }
     assert_eq!(send(SOURCE, CB_GETCOUNT, 0, 0), 1);
     assert_eq!(send(SOURCE + 1, CB_GETCOUNT, 0, 0), 1);
+    assert!(!IsWindowVisible(control(REPORT)).as_bool());
     for (i, bit) in PROVIDERS.into_iter().enumerate() {
         click(PROVIDER + i);
         assert!(provider(bit));

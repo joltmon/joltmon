@@ -17,7 +17,7 @@ Run the installer `joltmon.exe` as a standard user. Setup installs for your acco
 
 **Click** to see CPU, GPU, RAM and optional disk charts on the left. The right column groups system readings, optional network speeds and recorded spikes above Settings and Exit. Choose **Settings** to customize the widget. Use **Tab** or **Shift+Tab** to focus an action, then **Enter** or **Space** to activate it. Press **Esc** or click elsewhere to close just the panel. **Right-click** to open the dashboard or Settings, change readings, toggle load bars or startup, or exit. Change multiple readings without reopening the menu. On narrow screens the dashboard uses one column. Scroll the readings with the mouse wheel or arrow keys. Settings and Exit stay at the bottom right.
 
-**Exit joltmon** in the dashboard or right-click menu opens a confirmation dialog. **Cancel** has focus, so pressing **Enter** immediately keeps joltmon running. **Esc** and the close button also cancel. Confirm **Exit joltmon** to stop monitoring on all displays. This leaves your sign-in preference unchanged.
+**Exit** on the dashboard or **Exit joltmon** on the right-click menu opens a confirmation dialog. **Cancel** has focus, so pressing **Enter** immediately keeps joltmon running. **Esc** and the close button also cancel. Confirm **Exit joltmon** to stop monitoring on all displays. This leaves your sign-in preference unchanged.
 
 <img src="menu.png" width="244" alt="Quick toggles for each reading, load bars and startup, with Dashboard, Settings and Exit joltmon">
 
@@ -36,7 +36,7 @@ To see the tip again, select **Settings → About → Show welcome tip**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="dashboard-dark.png">
-  <img src="dashboard.png" width="740" alt="Two-column dashboard with network activity, temperatures, Settings and Exit joltmon">
+  <img src="dashboard.png" width="740" alt="Two-column dashboard with network activity, temperatures, Settings, History and Exit">
 </picture>
 
 On a [narrow screen](dashboard-narrow.png), CPU, GPU, RAM, network and hardware readings stack in one column. Settings and Exit stay below the scrollable readings.
@@ -47,7 +47,7 @@ RAM and video memory use GiB. If Windows changes the order of the graphics adapt
 
 Turn on **Settings → General → Disk space (C:)** to add a capacity bar below RAM. It shows the used percentage, used and total space, and available space in GiB for your Windows account. joltmon checks the fixed C: drive on opening and every ten seconds while the dashboard is visible. If C: is missing, inaccessible or a removable drive, the widget shows a dash.
 
-Look for process count and uptime under **System & hardware**. If you disable both sensor categories, **System** still shows these values.
+Look for process count and uptime under **System**. These values remain visible when you disable both sensor categories.
 
 <details>
 <summary>See the Midnight Navy dashboard with CPU core bars and C: space</summary>
@@ -70,7 +70,9 @@ Turn on **Settings → General → Spike recorder** to keep recent spike events 
 
 Open **History** from the dashboard or Settings. Enable **Save history** to record system readings locally. **Keep for** offers **1 day**, **7 days**, **15 days** or **30 days** (default). An existing custom limit stays in effect until you choose a preset. Reducing the limit also expires older spike events. Cleanup runs while joltmon is running and catches up at startup.
 
-Pick a metric and time range. **Older** and **Newer** move by one range; **Latest** returns to the present. For **Custom**, enter a duration and how many minutes ago the range ends, then choose **Apply**. Hover over a bar to inspect the local time, average and peak. Gaps indicate missing data. Thin red markers indicate spike events when available. Transfer totals estimate observed traffic from sampled rates.
+![History with a 15-minute CPU chart, a spike marker and sample app peaks](settings-history.png)
+
+Pick a metric and time range. **Older** and **Newer** move by one range. **Latest** returns to the present. For **Custom**, enter a duration and how many minutes ago the range ends, then choose **Apply**. Hover over a bar to inspect the local time, average and peak. Gaps indicate missing data. Thin red markers indicate spike events when available. Transfer totals estimate observed traffic from sampled rates.
 
 The first saved readings normally appear within about a minute. joltmon keeps ten-second summaries for the most recent day and one-minute summaries for older readings. The chart combines them for longer ranges. An unexpected exit can lose buffered readings.
 
@@ -198,7 +200,7 @@ The dashboard shows battery status, the selected power reading and separate CPU 
 
 **CPU · THRM** identifies a CPU-related firmware zone on [verified hardware](HARDWARE.md#dashboard-temperatures). The CPU limit applies to the processor junction. A firmware zone can lag or differ from junction temperature. **No verified sensor** means joltmon cannot link a firmware sensor to the CPU on this PC. A dash in **Current** means there is no fresh reading. A processor can have a known rated limit even when its current temperature is unavailable.
 
-If an enabled reader still has no CPU or GPU reading after 10 seconds, choose **Report missing temperature on GitHub** below the table. The link appears immediately for a CPU without a verified mapping. You can also [open the hardware support form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml) directly. No hardware details are filled in automatically. Enter only what you want to share publicly.
+If an enabled reader still has no CPU or GPU reading after 10 seconds, choose **Report missing temperature on GitHub** below the table or in **Settings → Sensors**. The link appears immediately for a CPU without a verified mapping. You can also [open the hardware support form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml) directly. No hardware details are filled in automatically. Enter only what you want to share publicly.
 
 CPU, GPU, RAM and VRAM load use the shared warning and critical colors, starting at 60% and 85% by default. With no custom temperature limits, **Current** and **Peak** are highlighted at 80% and 90% of the rated maximum in Celsius. Where the rating is unknown, the thresholds are 80°C and 90°C. Only current readings can trigger a spike. **Taskbar → Position and thresholds** overrides the limits for all displays. Switching to Fahrenheit preserves the same limits.
 
@@ -229,7 +231,7 @@ Suppose the taskbar shows **18% CPU** while you export a document. The one-minut
 
 ![CPU ranking with CanvasLab.exe at the top with three processes](apps.png)
 
-3. Search for **CanvasLab** and watch the CPU column as the export finishes. A drop helps connect the workload to the spike. Clear the search to compare apps again.
+3. Search for **CanvasLab** and watch the CPU column as the export finishes. A drop helps connect the workload to the spike. Choose **Clear search** to compare apps again.
 
 **Sampling** means Windows supplied counters but joltmon needs another reading to calculate rates. **Partial** means some counters or instances are missing from the totals. **Access denied** means Windows refused access to every instance; **Unavailable** means there were no usable readings. After an interruption of ten seconds or more, the table starts sampling again.
 
@@ -237,31 +239,35 @@ Reads and writes include non-disk I/O. The physical disk figures at the bottom c
 
 ## Updates and feedback
 
-Open **Settings → About → Check for updates**. Choose **View** to read the release notes. A dot on the dashboard gear signals an available update. You can skip that version, request a reminder in 24 hours or restore its notification.
+Open **Settings → About** and select **Check for updates**. A dot on the dashboard gear means a newer version is available. Choose **Release notes** to review the changes.
 
-**Check GitHub daily for updates** and **Include beta releases** default to off. Enable the second option to see future beta tags, even when GitHub lists them as regular releases. Daily checks run only while joltmon is open. Updates download only when you choose **Update & restart**.
+- **Update and restart** verifies the update and restarts your installed copy.
+- **Download portable ZIP** opens the matching GitHub download in your browser. Exit joltmon before replacing the files. If you also installed joltmon, open it from Start to update that installation.
+- **Download installer** appears when an installed build lacks an update key. [Verify the installer](PREVIEW.md#files-and-verification) before running it.
+
+**Check for updates daily** and **Include beta releases** start off. Daily checks run only while joltmon is open and never start a download. **Remind me tomorrow** hides the notification for 24 hours. **Skip this version** hides it for this release. Choose **Restore notification** to undo either choice.
 
 **Spike recorder**, **Threshold alerts**, **App ranking**, **Disk space (C:)** and **CPU core bars** default to off. The recorder stores a rolling 30-second buffer and up to 20 local spike events with up to 30 seconds before and after the trigger. Click an event on the dashboard to expand its top contributors and capture coverage. Alerts require the recorder and show a notification when a new event starts. Click the notification to open the dashboard. Turning off the recorder also disables alerts and deletes `%LOCALAPPDATA%\joltmon\events.bin`.
 
 If **General** shows a spike recording warning, check free disk space and close any program holding `events.bin` open. joltmon retries while it runs. Keep it open until the warning clears to save new events held in memory.
 
-The dashboard's **CPU performance** line shows effective speed relative to nominal (`% Processor Performance`). Under sustained load, three consecutive readings below 90% trigger a slowdown message. **Thermal or power limit** appears only when a verified CPU sensor also reaches its warning threshold. **Commit charge** shows Windows virtual-memory commitment, and **Disk activity** shows busy time, queue length and average response time. **Click CPU, GPU or RAM** to open the Apps tab sorted by that resource. Apps also shows dedicated GPU memory, and the status line includes system commit pressure.
+The **Performance** line under **CPU** shows effective speed relative to nominal (`% Processor Performance`). Under sustained load, three consecutive readings below 90% trigger a slowdown message. **Thermal or power limit** appears only when a verified CPU sensor also reaches its warning threshold. **Commit charge** shows Windows virtual-memory commitment, and **Disk activity** shows busy time, queue length and average response time. **Click CPU, GPU or RAM** to open the Apps tab sorted by that resource. Apps also shows dedicated GPU memory, and the status line includes system commit pressure.
 
 On a laptop, **Battery** shows charge, state, power draw and an estimated time left from the recent discharge average and Windows remaining capacity. With the recorder enabled, **App activity (est.)** lists the relative share of observed CPU/GPU activity for top apps during unplugged samples; it is not a measured per-app wattage.
 
 ![joltmon About with version, manual update check, feedback and author links](settings-about.png)
 
-If the check cannot access the public feed, open **GitHub Releases** in your browser. Draft releases are excluded from the public feed. An unavailable feed does not tell you whether your copy is current.
+If the check cannot access the public feed, choose **Release notes** to open GitHub in your browser. Draft releases are excluded from the public feed. An unavailable feed does not tell you whether your copy is current.
 
 - **Browse issues** lets you look for existing reports.
-- **Share feedback** and **Report an issue** open different drafts on GitHub. Review the text and remove sensitive details before submitting.
+- **Send feedback** and **Report an issue** open different drafts on GitHub. Review the text and remove sensitive details before submitting.
 - **Star on GitHub** opens the repository. Select **Star** there if you want to support the project.
-- **Author** links to [Azad Shaikh’s website](https://azadshaikh.com) and [GitHub profile](https://github.com/azadshaikh).
+- The footer links to [Azad Shaikh’s website](https://azadshaikh.com) and [GitHub profile](https://github.com/azadshaikh).
 
 ## Upgrade, roll back or remove
 
 - **From LoadOwl.** Exit the old app and run the installer `joltmon.exe` before launching a portable joltmon build. First-time setup copies the prior registry preferences if no joltmon profile exists. Keep **Start with Windows** checked to move a recognized sign-in entry. If you opt out, disable startup in the old app as well. Confirm your settings before removing the previous app. Its saved recordings remain in the original folder. A portable-only switch starts a separate profile.
-- **Installed copy.** For subsequent joltmon beta updates, enable **Include beta releases** in **Settings → About**, then **Check for updates → Update & restart**. joltmon checks the signed manifest and installer before closing. If the new build fails to start, the helper tries to restore the previous files. See [recovery instructions](UPDATES.md#restart-and-recovery) if a backup remains.
+- **Installed copy.** For subsequent joltmon beta updates, enable **Include beta releases** in **Settings → About**, then **Check for updates → Update and restart**. joltmon checks the signed manifest and installer before closing. If the new build fails to start, the helper tries to restore the previous files. See [recovery instructions](UPDATES.md#restart-and-recovery) if a backup remains.
 - **Stay portable.** Exit joltmon, keep a backup and replace the four files with the contents of the [verified ZIP](PREVIEW.md#files-and-verification).
 - **Roll back manually.** Exit and uninstall the installed version first. Restore a trusted backup of the earlier version. Confirm your startup preference after switching.
 - **Remove.** Exit joltmon and uninstall through **Windows Settings → Apps → Installed apps**. For a portable-only setup, disable startup before exiting and delete the extracted files. [Preferences remain in your account](../PRIVACY.md) until you reset them.

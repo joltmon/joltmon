@@ -34,10 +34,12 @@ const SETUP: &str = "joltmon.exe";
 const META: &str = "joltmon-x64.update";
 const APPLY: &str = "--apply-joltmon-update";
 
+pub(super) fn running_installation() -> bool {
+    installed_exe().is_some_and(|exe| std::env::current_exe().is_ok_and(|current| current == exe))
+}
+
 pub(super) fn supported() -> bool {
-    auth::public_key().is_some()
-        && installed_exe()
-            .is_some_and(|exe| std::env::current_exe().is_ok_and(|current| current == exe))
+    auth::public_key().is_some() && running_installation()
 }
 
 fn save(path: &Path, bytes: &[u8]) -> Option<()> {

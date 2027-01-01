@@ -4,7 +4,9 @@ Use the [installer](PREVIEW.md) for the first switch to joltmon. Earlier builds 
 
 ## What users see
 
-**Settings → About** offers **Update & restart** when the running executable matches the registered per-user installation, the build has an update key and a newer release is available. Portable copies and builds without a key retain the GitHub release link. Daily checks only look for releases. A click is required to start the download.
+**Settings → About** offers **Update and restart** when the running executable matches the registered per-user installation, the build has an update key and a newer release is available. **Release notes** opens the matching GitHub release. Daily checks only look for releases.
+
+A portable copy shows **Download portable ZIP**. An installed build without an update key shows **Download installer**. Both buttons use your browser to download the matching release file for [manual verification](PREVIEW.md#files-and-verification). If both copies exist, exit the portable copy and open the installed copy from Start to update it.
 
 joltmon keeps monitoring during download and verification. Closing Settings leaves the update running. A failed download or failed signature check leaves the current app running. Users can retry or view the release on GitHub.
 

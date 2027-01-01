@@ -320,7 +320,9 @@ pub struct Canvas {
 
 impl Canvas {
     #[cfg(test)]
-    pub(crate) fn test_dc(&self) -> HDC { self.dc }
+    pub(crate) fn test_dc(&self) -> HDC {
+        self.dc
+    }
     pub fn new(w: i32, h: i32) -> Self {
         let (w, h) = (w.max(1), h.max(1));
         unsafe {
@@ -346,8 +348,12 @@ impl Canvas {
     }
 
     pub fn blit(&self, dst: HDC) {
+        self.blit_at(dst, 0, 0);
+    }
+
+    pub fn blit_at(&self, dst: HDC, x: i32, y: i32) {
         unsafe {
-            let _ = BitBlt(dst, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY);
+            let _ = BitBlt(dst, x, y, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY);
         }
     }
 
@@ -378,6 +384,35 @@ impl Canvas {
     pub fn text_right(&self, right: i32, y: i32, s: &str, color: COLORREF) {
         let (w, _) = self.measure(s);
         self.text(right - w, y, s, color);
+    }
+
+    /// Let Windows interpret access keys and escaped ampersands for buttons only.
+    /// Metric names, app names and other data still use literal text.
+    pub fn caption_width(&self, label: &str) -> i32 {
+        let mut bounds = RECT::default();
+        unsafe {
+            with_wide(label, |text| {
+                DrawTextW(self.dc, text, &mut bounds, DT_SINGLELINE | DT_CALCRECT)
+            });
+        }
+        bounds.right
+    }
+
+    pub fn caption(&self, x: i32, w: i32, label: &str, color: COLORREF, cues: bool) {
+        let mut bounds = RECT {
+            left: x,
+            top: 0,
+            right: x + w,
+            bottom: self.h,
+        };
+        let mut flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+        if !cues {
+            flags |= DT_HIDEPREFIX;
+        }
+        unsafe {
+            SetTextColor(self.dc, color);
+            with_wide(label, |text| DrawTextW(self.dc, text, &mut bounds, flags));
+        }
     }
 
     /// Single line, truncated with "…" if wider than `w`.

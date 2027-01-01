@@ -96,6 +96,43 @@ impl Palette {
         Self::resolve(Profile::default())
     }
 
+    /// Settings and dashboard share a surface. Keep the neutral taskbar
+    /// monochrome while giving actions and chart series distinct colors here.
+    pub(crate) fn surface(profile: Profile) -> Self {
+        let mut p = Self::resolve(profile);
+        if p.contrast || profile.skin == MIDNIGHT_NAVY {
+            return p;
+        }
+        let light = p.bg == rgb(255, 255, 255);
+        if light {
+            p.panel = rgb(246, 248, 251);
+            p.divider = rgb(216, 223, 233);
+            p.text = rgb(24, 35, 53);
+            p.dim = rgb(79, 95, 118);
+            p.gpu = rgb(109, 65, 196);
+            p.ram = rgb(0, 117, 107);
+        } else {
+            p.bg = rgb(21, 25, 33);
+            p.panel = rgb(32, 38, 50);
+            p.divider = rgb(57, 67, 84);
+            p.text = rgb(240, 244, 250);
+            p.dim = rgb(179, 193, 211);
+            p.gpu = rgb(190, 157, 255);
+            p.ram = rgb(72, 215, 192);
+        }
+        if profile.accent == 4 {
+            p.accent = if light {
+                rgb(0, 92, 200)
+            } else {
+                rgb(116, 181, 255)
+            };
+            p.vram = p.dim;
+        } else {
+            p.accent = readable(p.accent, p.bg, p.text);
+        }
+        p
+    }
+
     pub fn resolve(profile: Profile) -> Self {
         let key = (profile.skin, profile.accent, profile.thresholds);
         if let Some((saved, at, palette)) = CACHE.get() {

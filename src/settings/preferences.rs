@@ -29,6 +29,7 @@ pub(super) const OPACITY: usize = 567;
 const OPACITY_LABEL: usize = 568;
 const OPACITY_VALUE: usize = 569;
 const USE_COPY: usize = 570;
+pub(super) const REPORT: usize = 571;
 const TBM_GETPOS: u32 = WM_USER; // Trackbar message zero in the WM_USER range.
 const SCREEN: usize = 503;
 const SETUP_NOTE: usize = 504;
@@ -47,10 +48,11 @@ const METRIC: usize = 522;
 const WARNING: usize = 528;
 const CRITICAL: usize = 534;
 const COLUMN: usize = 540;
-const SAVE: usize = 543;
+pub(super) const SAVE: usize = 543;
 const DEFAULTS: usize = 544;
 const SOURCE: usize = 545;
 const GROUP: usize = 547;
+pub(super) const TEMPERATURE_GROUP: usize = GROUP + 1;
 const READING: usize = 549;
 const PROVIDER: usize = 551;
 const ADAPTER: usize = 555;
@@ -58,12 +60,12 @@ const ADAPTER_LABEL: usize = 556;
 const DOWNLOAD: usize = 557;
 const UPLOAD: usize = 558;
 pub(super) const ADVANCED: usize = 559;
-const LIMITS: usize = 560;
+pub(super) const LIMITS: usize = 560;
 const PROVIDERS: [u32; 4] = [BATTERY, ENERGY, GPU_TEMP, ZONES];
 const FIELDS: [usize; 7] = [MODE, POSITION, INSET, SKIN, SPACING, ACCENT, COLORS];
 
 pub(super) fn controls() -> std::ops::Range<usize> {
-    LANGUAGE..USE_COPY + 1
+    LANGUAGE..REPORT + 1
 }
 
 #[derive(Default)]
@@ -198,10 +200,18 @@ pub(super) unsafe fn create() -> Result<()> {
         check(PROVIDER + i * 2)?;
         check(PROVIDER + i * 2 + 1)?;
     }
+    button(REPORT)?;
     Ok(())
 }
 
 pub(super) unsafe fn localize() {
+    label(
+        REPORT,
+        tr!(
+            "Report missing temperature on GitHub",
+            "Báo thiếu nhiệt độ trên GitHub"
+        ),
+    );
     label(ADAPTER_LABEL, tr!("Network adapter", "Bộ điều hợp mạng"));
     label(SPEEDS, tr!("Network speeds", "Tốc độ mạng"));
     label(SHOW_BARS, tr!("Show load bars", "Hiện thanh tải"));
@@ -254,7 +264,10 @@ pub(super) unsafe fn localize() {
     label(SAVE, tr!("Save thresholds", "Lưu ngưỡng"));
     label(DEFAULTS, tr!("Restore thresholds", "Đặt lại ngưỡng"));
     label(GROUP, tr!("Power source", "Nguồn công suất"));
-    label(GROUP + 1, tr!("Temperature source", "Nguồn nhiệt độ"));
+    label(
+        TEMPERATURE_GROUP,
+        tr!("Temperature source", "Nguồn nhiệt độ"),
+    );
     for (i, name) in [
         tr!("Windows battery", "Pin Windows"),
         tr!("Energy meters", "Bộ đo năng lượng"),
@@ -312,6 +325,7 @@ pub(super) unsafe fn show_page(next: u32) {
             }
             MODE..=RESET | LAYOUT_LABEL..=OPACITY_VALUE => next == DISPLAYS && !limits,
             WARNING..=DEFAULTS => next == DISPLAYS && limits,
+            REPORT => next == SOURCES && can_report(),
             _ => next == SOURCES,
         };
         show(id, visible);
@@ -374,29 +388,41 @@ pub(super) unsafe fn show_page(next: u32) {
 // Share the feature row grid with the main settings window. Fit the expanded
 // network and advanced sections even at the minimum client height.
 pub(super) fn general_height() -> i32 {
+    height_for(29)
+}
+
+fn height_for(step: i32) -> i32 {
     let last = if STATE.with_borrow(|s| s.advanced) {
         11
     } else {
         9
     };
-    general_y(last, 30) + 88
+    general_y(last, step) + 80
+}
+
+pub(super) fn general_step(height: i32) -> i32 {
+    (30..=39)
+        .rev()
+        .find(|&step| scale(height_for(step)) <= height)
+        .unwrap_or(29)
 }
 
 pub(super) fn general_y(row: i32, step: i32) -> i32 {
-    let top = if step == 30 { 132 } else { 142 };
     let adapter = if row >= 5 && enabled(NETWORK) {
         step + 4
     } else {
         0
     };
-    top + row * step + adapter + (row - 5).clamp(0, 3) * 6
+    let groups = i32::from(row >= 5) + i32::from(row >= 7);
+    let group_gap = if step == 29 { 8 } else { 12 };
+    140 + row * step + adapter + groups * group_gap
 }
 
 pub(super) fn side_preview() -> bool {
     page() == DISPLAYS && STATE.with_borrow(|s| s.vertical && !s.limits)
 }
 
-pub(super) unsafe fn layout(width: i32, step: i32) {
+pub(super) unsafe fn layout(width: i32, step: i32, height: i32) {
     let left = scale(24);
     let half = (width - scale(32)) / 2;
     let right = left + half + scale(32);
@@ -434,7 +460,7 @@ pub(super) unsafe fn layout(width: i32, step: i32) {
         place(id, column, y, w, 240);
     };
     general_field(ADAPTER_LABEL, ADAPTER, y(4) + step + 1, available);
-    place(START, left, y(7), scale(207), 29);
+    place(START, left, y(7), column - scale(38), 29);
     place(
         START_NOTE,
         column,
@@ -454,7 +480,7 @@ pub(super) unsafe fn layout(width: i32, step: i32) {
         29,
     );
     general_field(LANG_LABEL, LANGUAGE, y(8), available.min(scale(340)));
-    place(ADVANCED, left, y(9), scale(176), 32);
+    place(ADVANCED, left, y(9), scale(176), 29);
     let limits = STATE.with_borrow(|s| s.limits);
     if limits {
         place(LIMITS, left, 145, scale(172), 30);
@@ -465,16 +491,18 @@ pub(super) unsafe fn layout(width: i32, step: i32) {
         place(DOWNLOAD, right + half / 2, 218, half / 2, 26);
         let step = width / 3;
         for i in 0..3 {
-            place(COLUMN + i, left + i as i32 * step, 251, step, 22);
+            place(COLUMN + i, left + i as i32 * step, 253, step, 22);
         }
+        let row = if height >= scale(582) { 34 } else { 27 };
         for i in 0..6 {
-            let y = 275 + 27 * i as i32;
+            let y = 278 + row * i as i32;
             place(METRIC + i, left, y, step - scale(8), 25);
             place(WARNING + i, left + step, y, step - scale(22), 25);
             place(CRITICAL + i, left + 2 * step, y, step - scale(22), 25);
         }
-        place(SAVE, left, 444, scale(180), 29);
-        place(DEFAULTS, left + scale(192), 444, scale(190), 29);
+        let actions = 284 + row * 6;
+        place(SAVE, left, actions, scale(180), 32);
+        place(DEFAULTS, left + scale(192), actions, scale(190), 32);
     } else {
         let narrow = width < scale(820);
         let check = scale(if narrow { 114 } else { 184 });
@@ -552,29 +580,36 @@ pub(super) unsafe fn layout(width: i32, step: i32) {
         place(OPACITY_LABEL, left, 416, scale(158), 26);
         place(OPACITY, left + scale(161), 410, width - scale(235), 32);
         place(OPACITY_VALUE, left + width - scale(65), 416, scale(65), 26);
-        place(LIMITS, left, 445, width - scale(168), 31);
+        place(LIMITS, left, 445, scale(254), 31);
         place(RESET, left + width - scale(156), 445, scale(156), 31);
     }
+    let extra = ((height - scale(488)) * 10 / scale(30)).clamp(0, 36);
     for i in 0..2 {
-        let y = 151 + 104 * i as i32;
+        let y = 151 + (106 + extra) * i as i32;
         place(GROUP + i, left, y + 3, scale(182), 24);
         place(SOURCE + i, left + scale(188), y, width - scale(188), 268);
         place(
             READING + i,
             left + scale(188),
-            y + 34,
+            y + 35,
             width - scale(188),
             26,
         );
-        place(PROVIDER + 2 * i, left, y + 60, half, 28);
-        place(PROVIDER + 2 * i + 1, right, y + 60, half, 28);
+        place(PROVIDER + 2 * i, left, y + 62, half, 30);
+        place(PROVIDER + 2 * i + 1, right, y + 62, half, 30);
     }
-    place(CHECK + 2, left, 371, scale(207), 29);
-    place(NOTE + 2, scale(246), 376, width - scale(222), 36);
+    let units = 363 + 2 * extra;
+    place(CHECK + 2, left, units, scale(207), 29);
+    place(NOTE + 2, scale(246), units + 6, width - scale(222), 22);
+    place(REPORT, left, units + 33, scale(330), 30);
+}
+
+pub(super) fn muted(id: usize) -> bool {
+    matches!(id, START_NOTE | SETUP_NOTE) || (READING..READING + 2).contains(&id)
 }
 
 pub(super) fn heading(id: usize) -> bool {
-    matches!(id, COLUMN | APPEARANCE)
+    id == APPEARANCE || (COLUMN..COLUMN + 3).contains(&id) || (GROUP..GROUP + 2).contains(&id)
 }
 
 pub(super) unsafe fn opacity(dragging: bool) {
@@ -833,7 +868,44 @@ unsafe fn display_page(reload_limits: bool) {
     label(STATUS, message);
 }
 
+fn can_report() -> bool {
+    crate::with_monitor(|m| m.sensors.temperature_report_available()) == Some(true)
+}
+
+unsafe fn source_note(missing: bool) {
+    show(REPORT, missing);
+    let note = if !enabled(TEMPERATURE) {
+        tr!(
+            "Turn on Temperature in General to choose temperature sources.",
+            "Bật Nhiệt độ trong mục Chung để chọn nguồn nhiệt độ."
+        )
+    } else if missing {
+        tr!(
+            "A temperature reading is missing. You can review the GitHub report before sending it.",
+            "Thiếu chỉ số nhiệt độ. Bạn có thể xem lại báo cáo trên GitHub trước khi gửi."
+        )
+    } else if !provider(ZONES) {
+        tr!(
+            "ACPI thermal zones are off. CPU temperature requires a verified thermal zone.",
+            "Vùng nhiệt ACPI đang tắt. Nhiệt độ CPU cần vùng nhiệt đã được xác minh."
+        )
+    } else if crate::with_monitor(|m| m.sensors.has_cpu_source()) == Some(true) {
+        tr!("CPU · THRM is a verified firmware reading for this PC. It does not measure individual cores.",
+            "CPU · THRM là chỉ số của phần sụn đã xác minh trên máy này, không đo từng lõi.")
+    } else {
+        tr!(
+            "No verified CPU sensor for this PC. Windows thermal zones can cover several devices.",
+            "Chưa xác minh cảm biến CPU cho máy này. Một vùng nhiệt có thể bao gồm nhiều thiết bị."
+        )
+    };
+    label(STATUS, note);
+}
+
 unsafe fn sources() {
+    let missing = can_report();
+    if IsWindowVisible(control(REPORT)).as_bool() != missing {
+        source_note(missing);
+    }
     for (i, power) in [true, false].into_iter().enumerate() {
         let on = enabled(if power { POWER } else { TEMPERATURE });
         let Some((auto, rows)) =
@@ -958,14 +1030,20 @@ pub(super) unsafe fn sync() {
             label(
                 START_NOTE,
                 if crate::identity::DEV {
-                    tr!("Unavailable in joltmon Dev", "Không khả dụng trong joltmon Dev")
+                    tr!(
+                        "Unavailable in joltmon Dev",
+                        "Không khả dụng trong joltmon Dev"
+                    )
                 } else if other {
                     tr!(
                         "Startup points to another copy.",
                         "Đang khởi động bản khác."
                     )
                 } else if installed {
-                    tr!("Launch the installed copy at sign-in", "Mở bản đã cài đặt khi đăng nhập")
+                    tr!(
+                        "Launch the installed copy at sign-in",
+                        "Mở bản đã cài đặt khi đăng nhập"
+                    )
                 } else {
                     tr!(
                         "Launch joltmon when you sign in",
@@ -984,25 +1062,8 @@ pub(super) unsafe fn sync() {
                     enabled(if i < 2 { POWER } else { TEMPERATURE }),
                 );
             }
+            source_note(can_report());
             sources();
-            let note = if !enabled(TEMPERATURE) {
-                tr!(
-                    "Turn on Temperature in General to choose temperature sources.",
-                    "Bật Nhiệt độ trong mục Chung để chọn nguồn nhiệt độ."
-                )
-            } else if !provider(ZONES) {
-                tr!(
-                    "ACPI thermal zones are off. CPU temperature requires a verified thermal zone.",
-                    "Vùng nhiệt ACPI đang tắt. Nhiệt độ CPU cần vùng nhiệt đã được xác minh."
-                )
-            } else if crate::with_monitor(|m| m.sensors.has_cpu_source()) == Some(true) {
-                tr!("CPU · THRM is a verified firmware reading for this PC. It does not measure individual cores.",
-                    "CPU · THRM là chỉ số của phần sụn đã xác minh trên máy này, không đo từng lõi.")
-            } else {
-                tr!("No verified CPU sensor for this PC. Windows thermal zones can cover several devices.",
-                    "Chưa xác minh cảm biến CPU cho máy này. Một vùng nhiệt có thể bao gồm nhiều thiết bị.")
-            };
-            label(STATUS, note);
         }
         _ => {}
     }
@@ -1221,7 +1282,7 @@ unsafe fn edit(id: usize, value: u32) {
         _ => return,
     }
     let result = displays::commit(p);
-    if result.is_ok() && matches!(id,SKIN|ACCENT|RESET) {
+    if result.is_ok() && matches!(id, SKIN | ACCENT | RESET) {
         appearance::apply();
     }
     display_page(result.is_ok() && matches!(id, SAVE | DEFAULTS | RESET));
@@ -1277,6 +1338,7 @@ pub(super) unsafe fn command(id: usize, code: u32) {
         return;
     };
     match id {
+        REPORT if page() == SOURCES && can_report() => about::report_temperature(WINDOW.get()),
         ADVANCED | LIMITS => {
             STATE.with_borrow_mut(|s| {
                 if id == ADVANCED {

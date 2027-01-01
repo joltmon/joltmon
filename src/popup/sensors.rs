@@ -102,12 +102,21 @@ fn target(d: &Doc, x: i32, y: i32, w: i32, h: i32, action: Action) {
 }
 fn button(d: &Doc, x: i32, w: i32, text: &str, action: Action) {
     let h = d.p(28.);
-    d.c.fill(x, d.y, w, h, d.colors.panel);
-    d.c.font(&d.title);
+    let r = |inset| RECT {
+        left: x + inset,
+        top: d.y + inset,
+        right: x + w - inset,
+        bottom: d.y + h - inset,
+    };
+    d.c.rounded(r(0), d.p(6.), d.colors.divider);
+    d.c.rounded(r(1), d.p(6.), d.colors.panel);
+    d.c.font(&d.body);
+    let (tw, th) = d.c.measure(text);
+    let inset = ((w - tw) / 2).max(d.p(4.));
     d.c.text_fit(
-        x + d.p(9.),
-        d.y + d.p(4.),
-        w - d.p(14.),
+        x + inset,
+        d.y + (h - th) / 2,
+        w - inset * 2,
         h,
         text,
         d.colors.accent,
@@ -131,7 +140,10 @@ pub(super) fn summary(d: &mut Doc, m: &Monitor, limits: Limits) {
                         .collect::<Vec<_>>()
                         .join(" · ")
                 };
-                d.line(tr!("App activity (est.)", "Hoạt động ứng dụng (ước tính)"), &label);
+                d.line(
+                    tr!("App activity (est.)", "Hoạt động ứng dụng (ước tính)"),
+                    &label,
+                );
             }
         } else if hub.battery_text() != "—" {
             d.line(tr!("Battery", "Pin"), hub.battery_text());
@@ -213,15 +225,12 @@ pub(super) fn recorder_summary(d: &mut Doc, m: &Monitor) {
     if !enabled(RECORDER) {
         return;
     }
-    d.y += d.p(10.);
-    d.c.font(&d.title);
-    d.c.text(
-        d.x,
-        d.y,
+    d.divider();
+    d.section(
+        Section::Symbol("\u{e9d9}"),
         tr!("Spike recorder", "Ghi nhận đợt tăng vọt"),
-        d.colors.text,
+        0,
     );
-    d.y += d.p(24.);
     let events: Vec<_> = m.recorder.events().iter().take(3).collect();
     if events.is_empty() {
         d.line(
@@ -244,7 +253,7 @@ pub(super) fn recorder_summary(d: &mut Doc, m: &Monitor) {
         if PANEL.with_borrow(|p| p.focus == Some(action)) {
             d.c.fill(d.x, y + d.p(17.), d.w, d.p(2.), d.colors.accent);
         }
-        queue_target(d, d.x, y, d.w, d.p(19.), action);
+        queue_target(d, d.x, y, d.w, d.p(ROW_HEIGHT), action);
         if SELECTED_EVENT.get() == Some(event.id) {
             for (name, value) in event.contributors(3) {
                 d.line(&name, &value);
@@ -257,9 +266,10 @@ pub(super) fn recorder_summary(d: &mut Doc, m: &Monitor) {
 fn thermal_table(d: &mut Doc, rows: &[ThermalRow], limits: Limits) {
     let right = d.x + d.w;
     let ends = [right - d.p(143.), right - d.p(84.), right];
-    d.y += d.p(5.);
+    d.divider();
+    d.section(Section::Temperature, tr!("Temperature", "Nhiệt độ"), 0);
     d.c.font(&d.body);
-    d.c.text(d.x, d.y, tr!("Temperature", "Nhiệt độ"), d.colors.dim);
+    d.c.text(d.x, d.y, tr!("Sensor", "Cảm biến"), d.colors.dim);
     for (x, heading) in ends.into_iter().zip([
         tr!("Current", "Hiện tại"),
         tr!("Peak", "Đỉnh"),
@@ -267,7 +277,7 @@ fn thermal_table(d: &mut Doc, rows: &[ThermalRow], limits: Limits) {
     ]) {
         d.c.text_right(x, d.y, heading, d.colors.dim);
     }
-    d.y += d.p(20.);
+    d.y += d.p(ROW_HEIGHT);
     for row in rows {
         d.c.text_fit(d.x, d.y, d.p(94.), d.p(18.), &row.label, d.colors.text);
         if row.unmapped {
@@ -302,14 +312,14 @@ fn thermal_table(d: &mut Doc, rows: &[ThermalRow], limits: Limits) {
                 let w = d.c.measure(&text).0;
                 d.c.fill(
                     ends[i] - w,
-                    d.y + d.p(16.),
+                    d.y + d.p(17.),
                     w,
                     d.p(level as f32).max(1),
                     color,
                 );
             }
         }
-        d.y += d.p(20.);
+        d.y += d.p(ROW_HEIGHT);
     }
 }
 
@@ -382,6 +392,7 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
     let w = (d.w - gap * 2) / 3;
     let y = footer + d.p(12.);
     let icons = Font::with_face(d.p(14.), 400, "Segoe MDL2 Assets");
+    let caption = Font::new(d.p(13.), 600);
     for (action, x, glyph, label) in [
         (
             Action::Settings,
@@ -389,12 +400,17 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
             "\u{e713}",
             tr!("Settings", "Cài đặt"),
         ),
-        (Action::History,d.x+w+gap,"\u{e81c}",tr!("History","Lịch sử")),
+        (
+            Action::History,
+            d.x + w + gap,
+            "\u{e81c}",
+            tr!("History", "Lịch sử"),
+        ),
         (
             Action::Exit,
             d.x + d.w - w,
             "\u{e7e8}",
-            tr!("Exit joltmon", "Thoát joltmon"),
+            tr!("Exit", "Thoát"),
         ),
     ] {
         let focused = focus == Some(action);
@@ -405,51 +421,57 @@ pub(super) fn dashboard(d: &mut Doc, footer: i32, more_y: i32, m: &Monitor) {
             right: x + w - i,
             bottom: y + h - i,
         };
-        d.c.rounded(
-            rect(0),
-            d.p(5.),
-            if focused {
-                d.colors.accent
-            } else {
-                d.colors.divider
-            },
-        );
-        let surface = if d.colors.contrast {
-            d.colors.bg
-        } else if d.colors.bg.0 & 255 > 128 {
-            crate::gdi::rgb(255, 255, 255)
+        let primary = action == Action::Settings;
+        let surface = if primary {
+            d.colors.accent
         } else {
             d.colors.panel
         };
-        d.c.rounded(rect(border), d.p(4.), surface);
-        d.c.font(&d.title);
-        let (tw, th) = d.c.measure(label);
-        let color = if action == Action::Settings {
-            d.colors.accent
-        } else {
+        let edge = if focused {
             d.colors.text
+        } else if primary {
+            surface
+        } else {
+            d.colors.divider
         };
+        d.c.rounded(rect(0), d.p(6.), edge);
+        if primary && focused {
+            d.c.rounded(rect(border), d.p(5.), d.colors.bg);
+        }
+        let inset = border + if primary && focused { d.p(1.) } else { 0 };
+        d.c.rounded(rect(inset), d.p(5.), surface);
+        d.c.font(&caption);
+        let (tw, th) = d.c.measure(label);
+        let color = if primary { d.colors.bg } else { d.colors.text };
         d.c.font(&icons);
         let (iw, ih) = d.c.measure(glyph);
-        let icon_width = if w >= tw+iw+gap*2 {iw+gap} else {0};
+        let icon_width = if w >= tw + iw + gap * 2 { iw + gap } else { 0 };
         let tx = x + (w - tw - icon_width) / 2;
-        if icon_width>0 {d.c.text(tx, y + (h - ih) / 2, glyph, color);}
+        if icon_width > 0 {
+            d.c.text(tx, y + (h - ih) / 2, glyph, color);
+        }
         if action == Action::Settings && crate::settings::update_available() {
             let radius = d.p(4.).max(2);
-            let cx = if icon_width>0 {tx+iw} else {x+w-gap};
+            let cx = if icon_width > 0 { tx + iw } else { x + w - gap };
             let cy = y + (h - ih) / 2;
             for (r, fill) in [(radius + d.p(1.).max(1), surface), (radius, color)] {
                 d.c.rounded(
-                    RECT { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r },
+                    RECT {
+                        left: cx - r,
+                        top: cy - r,
+                        right: cx + r,
+                        bottom: cy + r,
+                    },
                     r,
                     fill,
                 );
             }
         }
-        d.c.font(&d.title);
+        d.c.font(&caption);
         d.c.text(tx + icon_width, y + (h - th) / 2, label, color);
         target(d, x, y, w, h, action);
     }
+    d.c.release_font();
     if show_more {
         target(
             d,
@@ -550,11 +572,11 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
             "GPU".into()
         };
         d.load_header(
+            Section::Gpu,
             &name,
             gpu.util,
             m.snap.gpu_pending,
             overlay::profile(ANCHOR.get()).limits[1],
-            d.colors.gpu,
         );
         let engines = gpu
             .engines
@@ -585,7 +607,7 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
     let narrow = d.w < d.p(580.);
     let row_h = d.p(if narrow { 38. } else { 32. });
     // Header, instructions, column titles and navigation are always visible.
-    let chrome = d.y + d.p(30.) + d.p(19.) + 2 * d.p(10.) + d.p(23.) + d.p(28.) + pad;
+    let chrome = d.y + d.p(30.) + d.p(ROW_HEIGHT) + 2 * d.p(10.) + d.p(23.) + d.p(28.) + pad;
     let page_size = capacity(available_height - chrome, row_h, rows.len());
     if d.c.h > 1 {
         PANEL.with_borrow_mut(|p| p.page_size = page_size);
@@ -593,6 +615,7 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
     let start = selected / page_size * page_size;
     let pages = rows.len().div_ceil(page_size);
     d.header(
+        Section::Symbol("\u{e9d9}"),
         tr!("Hardware sensors", "Cảm biến"),
         &format!("{} / {pages}", start / page_size + 1),
         d.colors.accent,
@@ -605,8 +628,8 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
             )
         } else {
             tr!(
-                "Click or use ↑ ↓ and Enter.  •  Auto source",
-                "Chọn bằng chuột hoặc ↑ ↓ và Enter.  •  Tự động"
+                "↑ ↓ Select   ·   Enter Apply   ·   Esc Back",
+                "↑ ↓ Chọn   ·   Enter Áp dụng   ·   Esc Quay lại"
             )
         },
         "",
@@ -671,7 +694,7 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
         d,
         x,
         if narrow { d.w / 3 } else { d.p(178.) },
-        tr!("‹  Back    Esc", "‹  Quay lại    Esc"),
+        tr!("‹ Back", "‹ Quay lại"),
         Action::Toggle,
     );
     if start > 0 {
@@ -679,7 +702,7 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
             d,
             x + d.w - 2 * (d.w / 3).min(d.p(152.)),
             (d.w / 3).min(d.p(152.)) - d.p(5.),
-            tr!("‹  Previous", "‹  Trang trước"),
+            tr!("‹ Previous", "‹ Trang trước"),
             Action::Prev,
         );
     }
@@ -688,7 +711,7 @@ pub(super) fn details(d: &mut Doc, m: &Monitor, pad: i32, available_height: i32)
             d,
             x + d.w - (d.w / 3).min(d.p(142.)),
             (d.w / 3).min(d.p(142.)),
-            tr!("Next  ›", "Tiếp  ›"),
+            tr!("Next ›", "Tiếp ›"),
             Action::Next,
         );
     }
@@ -718,7 +741,7 @@ fn act(action: Action) {
         Action::ReportTemperature => {
             if with_monitor(|m| m.sensors.temperature_report_available()) == Some(true) {
                 close();
-                crate::settings::about::report_temperature();
+                crate::settings::about::report_temperature(POPUP.get());
             }
             return;
         }
@@ -1031,7 +1054,9 @@ pub(crate) unsafe fn exercise_sensors(bar: HWND) {
                         assert!(r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h);
                         match action {
                             Action::Investigate(_) => assert!(r.right < w / 2),
-                            Action::Settings | Action::History | Action::Exit | Action::Toggle if !p.open => {
+                            Action::Settings | Action::History | Action::Exit | Action::Toggle
+                                if !p.open =>
+                            {
                                 assert!(r.left > w / 2);
                             }
                             _ => {}

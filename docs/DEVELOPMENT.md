@@ -98,11 +98,11 @@ Keep window calls on the UI thread. Start and Quick Settings can lift the taskba
 
 ## Manual update checks
 
-In Beta 3, **Settings → About → Check for updates** still works without enabling scheduled checks. Both **Check GitHub daily for updates** and **Include beta releases** default to off. Setup also offers the daily preference and retains it on reinstall.
+**Settings → About → Check for updates** works without enabling scheduled checks. Both **Check for updates daily** and **Include beta releases** default to off. Setup also offers the daily preference and retains it on reinstall.
 
 While joltmon runs, the existing one-second tick starts a single WinHTTP worker when a check is due. A manual or automatic attempt, including a failed attempt, starts a new 24-hour interval. Closing Settings does not interrupt the worker. It reads at most 30 public releases from the fixed GitHub repository. Only tags that parse as semantic versions can become release links. Drafts are always ignored. Beta opt-in admits both GitHub prereleases and prerelease version tags.
 
-A dot on the dashboard gear opens About. **View** takes you to the matching release notes. **Skip this version** mutes just that tag and **Remind me in 24 hours** temporarily hides its dot. **Restore notification** reverses either choice. A newer release gets its own notification. Portable builds and builds without a pinned update key use GitHub Releases. For eligible installations, **Update & restart** starts a [verified update](UPDATES.md) on request.
+A dot on the dashboard gear opens About. **Release notes** opens the matching GitHub release. **Skip this version** mutes just that tag and **Remind me tomorrow** temporarily hides its dot. **Restore notification** reverses either choice. A newer release gets its own notification. Portable builds and builds without a pinned update key use GitHub Releases. For eligible installations, **Update and restart** starts a [verified update](UPDATES.md) on request.
 
 Run `cargo test --locked settings::about` for offline version comparisons. The isolated Settings test injects a result into the worker channel to check the UI without contacting GitHub. Run `cargo test --locked -- --ignored --exact settings::about::updates::tests::live_release_feed --nocapture` to check both release filters against GitHub. For a live UI check, open About in the portable build, confirm it shows the installed version, press **Check for updates** once and compare the result with the public Releases page. A private repository can return 404 to anonymous requests.
 

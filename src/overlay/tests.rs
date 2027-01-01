@@ -52,6 +52,13 @@ fn isolated_windows_session() {
 
     unsafe {
         let profile = TestProfile::new();
+        if std::env::var_os("JOLTMON_CAPTURE_LIGHT").is_some() {
+            write_setting(
+                w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                w!("SystemUsesLightTheme"),
+                1,
+            );
+        }
         // Never switch the interactive desktop or send input to other windows.
         let name = HSTRING::from(format!("joltmonTest-{}", std::process::id()));
         let desktop = CreateDesktopW(
@@ -307,6 +314,7 @@ unsafe fn exercise_session() {
     autostart::initialize();
     assert!(autostart::enabled());
     i18n::init();
+    popup::capture_dashboard();
     let mut monitor = Monitor::new();
     monitor.tick();
     MONITOR.with(|m| *m.borrow_mut() = Some(monitor));

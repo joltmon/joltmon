@@ -36,6 +36,8 @@ Monitoring works offline under a standard Windows account. You don’t need a se
 
 [Verify the checksum](docs/PREVIEW.md#files-and-verification) before running either download. The Windows binaries are unsigned, so Windows may show an unknown publisher warning.
 
+To update, open **Settings → About** and choose **Check for updates**. When a newer version is available, the installed app offers **Update and restart**. A portable copy offers **Download portable ZIP** instead. If both copies are on your PC, exit the portable copy and open joltmon from Start to update the installation. [How updates work](docs/UPDATES.md)
+
 **Moving from LoadOwl?** Exit the old app and run the new installer once before opening a portable copy. Setup can copy your preferences to a new joltmon profile. The old updater cannot install the renamed packages. [See the migration steps](docs/GUIDE.md#upgrade-roll-back-or-remove).
 
 ## Your first minute
@@ -84,9 +86,9 @@ Choose **History → Save history** to review [local system readings](docs/GUIDE
 
 | Quick controls | Narrow dashboard |
 | :---: | :---: |
-| <img src="docs/menu.png" width="244" alt="Right-click menu with checked readings, load bars and Start with Windows"> | <img src="docs/dashboard-narrow.png" width="244" alt="Single-column dashboard with Settings and Exit joltmon at the bottom"> |
+| <img src="docs/menu.png" width="244" alt="Right-click menu with checked readings, load bars and Start with Windows"> | <img src="docs/dashboard-narrow.png" width="244" alt="Single-column dashboard with Settings, History and Exit at the bottom"> |
 
-The dashboard switches to one column on a narrow display. Scroll with the wheel or arrow keys. **Settings** and **Exit joltmon** stay in reach. Use **Tab** or **Shift+Tab** to move between actions and **Enter** or **Space** to activate one. **Esc** closes the dashboard. Selecting **Exit joltmon** from the dashboard or right-click menu asks for confirmation. **Cancel** is selected by default.
+The dashboard switches to one column on a narrow display. Scroll with the wheel or arrow keys. **Settings**, **History** and **Exit** stay in reach. Use **Tab** or **Shift+Tab** to move between actions and **Enter** or **Space** to activate one. **Esc** closes the dashboard. Choosing **Exit** on the dashboard or **Exit joltmon** on the right-click menu asks for confirmation. **Cancel** is selected by default.
 
 ## Widget layouts
 
@@ -134,7 +136,7 @@ Open **Settings** from the dashboard or the right-click menu. **General** contro
 <details>
 <summary>Advanced CPU settings and Vietnamese interface</summary>
 
-The default **CPU · Busy** reading measures the share of time the processors spent working. Enable **Processor utility** for a speed-adjusted percentage. Enable **CPU core bars** to add a separate activity bar for each logical processor.
+The default **CPU** reading measures the share of time the processors spent working. Enable **Processor utility** for a speed-adjusted percentage. Enable **CPU core bars** to add a separate activity bar for each logical processor.
 
 ![General settings expanded to show Processor utility and CPU core bars](docs/settings-advanced.png)
 
@@ -212,7 +214,7 @@ Under **Taskbar → Position and thresholds**, set a warning below the critical 
 **Request hardware support**
 
 1. Enable **Temperature** in **Settings → General**. In **Settings → Sensors**, check **ACPI thermal zones** for CPU readings or **GPU temperature (WDDM)** for GPU readings.
-2. If **Current** still shows a dash after 10 seconds or you see **No verified sensor**, choose **Report missing temperature on GitHub** below the table or [open the issue form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml).
+2. If **Current** still shows a dash after 10 seconds or you see **No verified sensor**, choose **Report missing temperature on GitHub** below the table or in **Settings → Sensors**. You can also [open the issue form](https://github.com/joltmon/joltmon/issues/new?template=temperature.yml).
 3. Include your CPU or GPU model and Windows build. For CPU readings, the motherboard model and BIOS version help us verify the sensor. For GPU readings, include the graphics driver version if you know it.
 
 joltmon opens the form in your browser without attaching hardware data. Issues are public, so leave out serial numbers and account names.

@@ -112,6 +112,10 @@ pub(super) fn top() {
     OFFSET.set(POINT::default());
 }
 
+pub(super) fn offset() -> POINT {
+    OFFSET.get()
+}
+
 pub(super) unsafe fn place(id: usize, x: i32, y: i32, w: i32, h: i32) {
     let offset = OFFSET.get();
     let _ = MoveWindow(control(id), x - offset.x, y - offset.y, w, h, true);
@@ -167,8 +171,8 @@ pub(super) unsafe fn layout(position: unsafe fn(RECT)) {
             DISPLAYS if side => 584,
             APPS => 366,
             HISTORY => timeline::minimum_height(full.x-bars.x),
-            SOURCES => 472,
-            ABOUT => about::minimum_height(),
+            SOURCES => 484,
+            ABOUT => about::MIN_HEIGHT,
             DISPLAYS => 532,
             _ => preferences::general_height(),
         }),

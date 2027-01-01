@@ -16,7 +16,7 @@ Find the joltmon assets on the [releases page](https://github.com/joltmon/joltmo
 | Download | [joltmon.exe](https://github.com/joltmon/joltmon/releases) | [joltmon-portable.zip](https://github.com/joltmon/joltmon/releases) |
 | Setup | Installs for your Windows account and adds a Start menu shortcut | Extract all four files into a permanent folder and run `joltmon.exe` |
 | Startup | Choose during setup or change it later in **General** | On for a new profile, adjustable in **General** |
-| Updates | Choose **Update & restart** when a compatible release is available | Exit the widget and replace the extracted files manually |
+| Updates | Choose **Update and restart** when a compatible release is available | Choose **Download portable ZIP**, exit the widget and replace the extracted files manually |
 | Removal | Use **Windows Settings → Apps → Installed apps → joltmon** | Disable startup, exit and delete the extracted files |
 
 Both versions run as a standard user and share your preferences. The Windows binaries are unsigned. Windows may show an unknown publisher warning. joltmon retrieves the signed manifest during an in-app update.

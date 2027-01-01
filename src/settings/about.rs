@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use updates::Report;
 
 pub(super) const HERO: usize = 600;
-const UPDATES: usize = 601;
+const DETAIL: usize = 601;
 const MESSAGE: usize = 602;
 const QUERY: usize = 603;
 const RELEASES: usize = 604;
@@ -20,8 +20,8 @@ const FEEDBACK: usize = 607;
 const BUG: usize = 608;
 const ISSUES: usize = 609;
 const LINE2: usize = 610;
-const STAR_TITLE: usize = 611;
-const INVITE: usize = 612;
+const PREFERENCES: usize = 611;
+const ICON: usize = 612;
 const STAR: usize = 613;
 const LINE3: usize = 614;
 const AUTHOR: usize = 615;
@@ -49,18 +49,41 @@ thread_local! {
 }
 
 pub(super) unsafe fn create() -> Result<()> {
-    // Keep the update actions together in keyboard navigation order.
-    for id in (HERO..=RELEASES)
-        .chain(DAILY..=INSTALL)
-        .chain(LINE1..=WELCOME)
-    {
+    // The primary action comes first in the tab order, followed by the
+    // release links, preferences, support and author links.
+    for id in [
+        HERO,
+        ICON,
+        MESSAGE,
+        DETAIL,
+        INSTALL,
+        QUERY,
+        RELEASES,
+        LATER,
+        SKIP,
+        PREFERENCES,
+        DAILY,
+        LINE1,
+        BETA,
+        LINE2,
+        COMMUNITY,
+        FEEDBACK,
+        BUG,
+        ISSUES,
+        STAR,
+        WELCOME,
+        LINE3,
+        AUTHOR,
+        WEBSITE,
+        PROFILE,
+    ] {
         let (class, style) = match id {
-            HERO => (w!("STATIC"), WINDOW_STYLE(0x0d)), // SS_OWNERDRAW
-            LINE1 | LINE2 | LINE3 => (w!("STATIC"), WINDOW_STYLE(0x10)), // SS_ETCHEDHORZ
+            HERO | ICON | LINE1 | LINE2 | LINE3 => (w!("STATIC"), WINDOW_STYLE(0x0d)), // SS_OWNERDRAW
             DAILY | BETA => (w!("BUTTON"), WS_TABSTOP | WINDOW_STYLE(BS_CHECKBOX as u32)),
             QUERY | RELEASES | SKIP | LATER | INSTALL | FEEDBACK | BUG | ISSUES | STAR
             | WEBSITE | PROFILE | WELCOME => (w!("BUTTON"), WS_TABSTOP),
-            _ => (w!("STATIC"), WINDOW_STYLE(0x80)), // SS_NOPREFIX
+            MESSAGE => (w!("STATIC"), WINDOW_STYLE(0x4080)), // SS_ENDELLIPSIS | SS_NOPREFIX
+            _ => (w!("STATIC"), WINDOW_STYLE(0x80)),         // SS_NOPREFIX
         };
         add(id, class, "", style)?;
     }
@@ -68,126 +91,207 @@ pub(super) unsafe fn create() -> Result<()> {
 }
 
 pub(super) fn heading(id: usize) -> bool {
-    matches!(id, UPDATES | COMMUNITY | STAR_TITLE | AUTHOR)
+    matches!(id, MESSAGE | COMMUNITY | PREFERENCES)
+}
+
+pub(super) fn on_banner(id: usize) -> bool {
+    matches!(
+        id,
+        MESSAGE | DETAIL | INSTALL | QUERY | RELEASES | SKIP | LATER
+    )
+}
+
+pub(super) fn muted(id: usize) -> bool {
+    matches!(id, AUTHOR | DETAIL)
+}
+
+pub(super) fn switch(id: usize) -> bool {
+    matches!(id, DAILY | BETA)
+}
+
+pub(super) unsafe fn primary(id: usize) -> bool {
+    id == INSTALL || (id == QUERY && !IsWindowVisible(control(INSTALL)).as_bool())
+}
+
+pub(super) fn link(id: usize) -> bool {
+    matches!(
+        id,
+        QUERY | RELEASES | SKIP | LATER | STAR | WEBSITE | PROFILE | WELCOME
+    )
+}
+
+pub(super) fn glyph(id: usize) -> Option<&'static str> {
+    Some(match id {
+        FEEDBACK => "\u{e8bd}",
+        BUG => "\u{e7ba}",
+        ISSUES => "\u{e71d}",
+        STAR => "\u{e734}",
+        WELCOME => "\u{ea80}",
+        RELEASES | WEBSITE | PROFILE => "\u{e8a7}",
+        _ => return None,
+    })
+}
+
+pub(super) fn drawn(id: usize) -> bool {
+    matches!(id, HERO | ICON | LINE1 | LINE2 | LINE3)
 }
 
 pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let c = Canvas::new(item.rcItem.right, item.rcItem.bottom);
-    let p = super::appearance::palette();
-    c.fill(0, 0, c.w, c.h, p.bg);
-    let name = Font::new(scale(26), 600);
-    let version = Font::new(scale(18), 600);
-    let text = Font::new(scale(15), 400);
-    c.font(&name);
-    c.text(scale(94), scale(13), "joltmon", p.text);
-    c.font(&version);
-    c.text_right(
-        c.w - scale(22),
-        scale(20),
-        concat!("v", env!("CARGO_PKG_VERSION")),
-        p.accent,
-    );
-    c.font(&text);
-    c.text(
-        scale(95),
-        scale(49),
-        tr!(
-            env!("CARGO_PKG_DESCRIPTION"),
-            "Thông số máy tính ngay trên thanh tác vụ."
-        ),
-        p.dim,
-    );
-    c.text_right(c.w - scale(22), scale(49), "Windows  ·  MIT", p.dim);
-    c.release_font();
-    c.blit(item.hDC);
-    let size = scale(56);
-    if let Ok(icon) = crate::icon::load(size) {
-        let _ = DrawIconEx(
-            item.hDC,
-            scale(20),
-            (c.h - size) / 2,
-            icon,
-            size,
-            size,
-            0,
-            None,
-            DI_NORMAL,
-        );
-        let _ = DestroyIcon(icon);
+    let p = appearance::palette();
+    match item.CtlID as usize {
+        HERO => {
+            c.fill(0, 0, c.w, c.h, p.bg);
+            let title = Font::new(scale(23), 600);
+            let version = Font::new(scale(14), 400);
+            c.font(&title);
+            c.text(
+                0,
+                scale(4),
+                tr!("About joltmon", "Giới thiệu joltmon"),
+                p.text,
+            );
+            c.font(&version);
+            c.text_right(
+                c.w,
+                scale(12),
+                concat!(
+                    "v",
+                    env!("CARGO_PKG_VERSION"),
+                    "   ·   Windows x64   ·   MIT"
+                ),
+                p.dim,
+            );
+            c.release_font();
+        }
+        ICON => {
+            c.fill(0, 0, c.w, c.h, banner_color());
+            let icon = Font::with_face(scale(25), 400, "Segoe MDL2 Assets");
+            c.font(&icon);
+            let (w, h) = c.measure("\u{e895}");
+            c.text((c.w - w) / 2, (c.h - h) / 2, "\u{e895}", p.accent);
+            c.release_font();
+        }
+        _ => c.fill(0, 0, c.w, c.h, p.divider),
     }
-}
-
-fn has_release() -> bool {
-    STATE.with_borrow(|s| s.policy.available.is_some())
+    c.blit(item.hDC);
 }
 
 pub(super) fn notify() -> bool {
     STATE.with_borrow(|s| s.policy.available.is_some() && s.policy.notify(now()))
 }
 
-pub(super) fn minimum_height() -> i32 {
-    if has_release() {
-        586
+const BANNER_TOP: i32 = 124;
+const BANNER_HEIGHT: i32 = 119;
+
+pub(super) fn banner_color() -> COLORREF {
+    let p = appearance::palette();
+    if p.contrast {
+        p.bg
     } else {
-        542
+        crate::gdi::blend(p.accent, p.bg, 0.07)
     }
 }
+
+pub(super) unsafe fn background(dc: windows::Win32::Graphics::Gdi::HDC) {
+    let mut bounds = RECT::default();
+    if GetClientRect(control(HERO), &mut bounds).is_err() || bounds.right == 0 {
+        return;
+    }
+    let p = appearance::palette();
+    let c = Canvas::new(bounds.right, scale(BANNER_HEIGHT));
+    c.fill(0, 0, c.w, c.h, p.bg);
+    let rect = |i| RECT {
+        left: i,
+        top: i,
+        right: c.w - i,
+        bottom: c.h - i,
+    };
+    let edge = if p.contrast {
+        p.divider
+    } else {
+        crate::gdi::blend(p.accent, p.bg, 0.24)
+    };
+    c.rounded(rect(0), scale(10), edge);
+    c.rounded(rect(1), scale(10), banner_color());
+    let offset = viewport::offset();
+    c.blit_at(dc, scale(24) - offset.x, scale(BANNER_TOP) - offset.y);
+}
+
+pub(super) const MIN_HEIGHT: i32 = 566;
 
 pub(super) unsafe fn layout(width: i32, height: i32) {
     let left = scale(24);
     let place = |id, x, y, w, h| {
         viewport::place(id, left + x, scale(y), w, scale(h));
     };
-    place(HERO, 0, 72, width, 88);
-    // Compress the gaps at minimum window height, keeping buttons at full size.
-    let gap = if height < scale(minimum_height() + 80) {
-        8
+    place(HERO, 0, 74, width, 44);
+    let action = scale(226);
+    let right = width - action - scale(18);
+    let text = scale(62);
+    place(ICON, scale(14), BANNER_TOP + 12, scale(38), 48);
+    place(MESSAGE, text, BANNER_TOP + 12, right - text - scale(8), 25);
+    place(DETAIL, text, BANNER_TOP + 39, right - text - scale(8), 40);
+    place(INSTALL, right, BANNER_TOP + 18, action, 40);
+    // The check button becomes a secondary action once we have an offer.
+    let offer = IsWindowVisible(control(INSTALL)).as_bool();
+    let links = BANNER_TOP + 80;
+    let gap = ((width - scale(632)) / 3).clamp(0, scale(18));
+    if offer {
+        place(QUERY, scale(12), links, scale(140), 30);
+        place(RELEASES, scale(152) + gap, links, scale(155), 30);
     } else {
-        16
-    };
-    let right = width - scale(194);
-    let updates = 160 + gap;
-    place(UPDATES, 0, updates + 3, width - scale(212), 24);
-    place(MESSAGE, 0, updates + 30, width - scale(212), 48);
-    place(QUERY, right, updates, scale(194), 35);
-    place(RELEASES, right, updates + 42, scale(194), 35);
-    let options = updates + 80;
-    let half = (width - scale(10)) / 2;
-    place(DAILY, 0, options, half, 28);
-    place(BETA, half + scale(10), options, half, 28);
-    let action = if has_release() && install::supported() {
-        (width - scale(20)) / 3
-    } else {
-        half
-    };
-    place(SKIP, 0, options + 34, action, 34);
-    place(LATER, action + scale(10), options + 34, action, 34);
-    place(INSTALL, width - action, options + 34, action, 34);
-    let community = options + 30 + 2 * gap + if has_release() { 42 } else { 0 };
-    place(LINE1, 0, community - gap, width, 2);
-    place(COMMUNITY, 0, community, width, 25);
-    let step = (width + scale(10)) / 3;
-    let buttons = community + 25 + gap / 2;
-    for (i, id) in [FEEDBACK, BUG, ISSUES].into_iter().enumerate() {
-        place(id, i as i32 * step, buttons, step - scale(10), 37);
+        place(QUERY, right, BANNER_TOP + 18, action, 40);
+        place(RELEASES, scale(12), links, scale(162), 30);
     }
-    let star = buttons + 37 + 2 * gap;
-    place(LINE2, 0, star - gap, width, 2);
-    place(STAR_TITLE, 0, star, width - scale(212), 24);
-    place(INVITE, 0, star + 25, width - scale(212), 25);
-    place(STAR, right, star + 6, scale(194), 38);
+    place(LATER, scale(307) + 2 * gap, links, scale(156), 30);
+    place(SKIP, scale(463) + 3 * gap, links, scale(158), 30);
+
+    let extra = ((height - scale(MIN_HEIGHT)) * 10 / scale(50)).clamp(0, 12);
+    let preferences = BANNER_TOP + BANNER_HEIGHT + 13 + extra;
+    place(PREFERENCES, 0, preferences, width, 24);
+    place(DAILY, 0, preferences + 26, width, 35);
+    place(LINE1, 0, preferences + 63, width, 1);
+    place(BETA, 0, preferences + 66, width, 35);
+    let help = preferences + 120 + extra;
+    place(LINE2, 0, help - 12, width, 1);
+    place(COMMUNITY, 0, help, width, 24);
+    let step = (width + scale(12)) / 3;
+    for (i, id) in [FEEDBACK, BUG, ISSUES].into_iter().enumerate() {
+        place(id, i as i32 * step, help + 31, step - scale(12), 37);
+    }
+    place(STAR, 0, help + 76, scale(172), 32);
+    place(WELCOME, scale(186), help + 76, scale(205), 32);
+    let footer = height - scale(if width >= scale(800) { 54 } else { 77 });
+    viewport::place(LINE3, left, footer, width, 1);
+    viewport::place(AUTHOR, left, footer + scale(13), scale(151), scale(24));
     viewport::place(
-        WELCOME,
-        left + right,
-        height - scale(54),
-        scale(194),
-        scale(35),
+        WEBSITE,
+        left + scale(155),
+        footer + scale(7),
+        scale(151),
+        scale(32),
     );
-    let author = star + 50 + 2 * gap;
-    place(LINE3, 0, author - gap, width, 2);
-    place(AUTHOR, 0, author + 7, step - scale(10), 25);
-    place(WEBSITE, step, author, step - scale(10), 37);
-    place(PROFILE, 2 * step, author, step - scale(10), 37);
+    viewport::place(
+        PROFILE,
+        left + scale(320),
+        footer + scale(7),
+        scale(153),
+        scale(32),
+    );
+    let status_x = if width >= scale(800) {
+        width - scale(298)
+    } else {
+        0
+    };
+    let status_y = if status_x > 0 { 13 } else { 38 };
+    viewport::place(
+        STATUS,
+        left + status_x,
+        footer + scale(status_y),
+        width - status_x,
+        scale(36),
+    );
 }
 
 pub(super) unsafe fn show_page(active: bool) {
@@ -203,70 +307,89 @@ pub(super) unsafe fn show_page(active: bool) {
         HERO,
         concat!("joltmon v", env!("CARGO_PKG_VERSION"), " · MIT"),
     );
-    label(UPDATES, tr!("Updates", "Bản cập nhật"));
-    label(QUERY, tr!("Check for &updates", "&Kiểm tra cập nhật"));
+    label(PREFERENCES, tr!("Update preferences", "Tùy chọn cập nhật"));
     label(
         DAILY,
-        tr!(
-            "Check GitHub daily for updates",
-            "Kiểm tra GitHub hằng ngày"
-        ),
+        tr!("Check for updates daily", "Kiểm tra cập nhật hằng ngày"),
     );
     label(BETA, tr!("Include beta releases", "Bao gồm các bản beta"));
-    label(LATER, tr!("Remind me in 24 hours", "Nhắc lại sau 24 giờ"));
-    label(
-        INSTALL,
-        tr!("Update && restart", "Cập nhật và khởi động lại"),
-    );
-    label(COMMUNITY, tr!("Help improve joltmon", "Góp ý cho joltmon"));
-    label(FEEDBACK, tr!("Share &feedback", "Gửi gó&p ý"));
+    label(LATER, tr!("Remind me tomorrow", "Nhắc lại ngày mai"));
+    label(COMMUNITY, tr!("Help and feedback", "Trợ giúp và góp ý"));
+    label(FEEDBACK, tr!("Send &feedback", "Gửi gó&p ý"));
     label(BUG, tr!("&Report an issue", "Báo &lỗi"));
     label(ISSUES, tr!("Browse &issues", "&Xem các vấn đề"));
-    label(STAR_TITLE, tr!("Enjoying joltmon?", "Bạn thích joltmon?"));
-    label(
-        INVITE,
-        tr!(
-            "Give the project a star to help others find it.",
-            "Gắn sao cho dự án để mọi người dễ tìm thấy hơn."
-        ),
-    );
     label(
         AUTHOR,
-        &format!(
-            "{}: {}",
-            tr!("Author", "Tác giả"),
-            env!("CARGO_PKG_AUTHORS")
-        ),
+        &format!("{} {}", tr!("By", "Tác giả"), env!("CARGO_PKG_AUTHORS")),
     );
     label(WEBSITE, "azadshaikh.com");
-    label(PROFILE, "GitHub · @azadshaikh");
+    label(PROFILE, tr!("GitHub profile", "Hồ sơ GitHub"));
     label(WELCOME, tr!("Show &welcome tip", "Xem lại hướng dẫn"));
-    label(STAR, tr!("☆  Star on Git&Hub", "☆  Gắn sao trên Git&Hub"));
+    label(STAR, tr!("Star &on GitHub", "Gắn &sao trên GitHub"));
     label(
         STATUS,
         tr!(
-            "Checks contact GitHub. No readings are sent.",
-            "Kiểm tra qua GitHub. Không gửi chỉ số."
+            "Update checks send no sensor readings.",
+            "Không gửi chỉ số khi kiểm tra cập nhật."
         ),
     );
     render();
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum UpdateAction {
+    Restart,
+    Installer,
+    Portable,
+}
+
+impl UpdateAction {
+    fn current() -> Self {
+        if install::supported() {
+            Self::Restart
+        } else if install::running_installation() {
+            Self::Installer
+        } else {
+            Self::Portable
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Restart => tr!("Update and restart", "Cập nhật và khởi động lại"),
+            Self::Installer => tr!("Download installer", "Tải trình cài đặt"),
+            Self::Portable => tr!("Download portable ZIP", "Tải bản ZIP di động"),
+        }
+    }
+
+    fn download_url(self, tag: &str) -> Option<String> {
+        updates::version(tag)?;
+        let file = match self {
+            Self::Installer => "joltmon.exe",
+            Self::Portable => "joltmon-portable.zip",
+            Self::Restart => return None,
+        };
+        Some(format!("{}/download/{tag}/{file}", url(RELEASES)?))
+    }
+}
+
 unsafe fn render() {
+    render_for(UpdateAction::current());
+}
+
+unsafe fn render_for(action: UpdateAction) {
     STATE.with_borrow(|s| {
         let installing = s.transfer.is_some();
         let pending = s.pending.is_some() || installing;
-        for id in [INSTALL, SKIP, LATER] {
+        for id in [INSTALL, SKIP, LATER, QUERY, BETA] {
             let _ = EnableWindow(control(id), !pending);
         }
-        let _ = EnableWindow(control(QUERY), !pending);
-        let _ = EnableWindow(control(BETA), !pending);
         let p = &s.policy;
         send(DAILY, BM_SETCHECK, p.daily as usize, 0);
         send(BETA, BM_SETCHECK, p.beta as usize, 0);
         let available = p.available.as_deref();
         let notify = p.notify(now());
-        show(INSTALL, available.is_some() && install::supported());
+        show(INSTALL, available.is_some());
         show(SKIP, available.is_some());
         show(LATER, notify);
         label(
@@ -277,57 +400,105 @@ unsafe fn render() {
                 tr!("Restore notification", "Bật lại thông báo")
             },
         );
-        let link = match available {
-            Some(tag) if tag.len() <= 16 => format!("{} {tag}", tr!("View", "Xem")),
-            Some(_) => tr!("Release notes", "Ghi chú phát hành").into(),
-            None => tr!("GitHub Releases", "Bản phát hành").into(),
-        };
-        let message = if installing {
-            tr!(
-                "Downloading and verifying the installer…",
-                "Đang tải và xác minh trình cài đặt…"
+        label(QUERY, tr!("Check for &updates", "&Kiểm tra cập nhật"));
+        label(
+            INSTALL,
+            if installing {
+                tr!("Updating…", "Đang cập nhật…")
+            } else {
+                action.label()
+            },
+        );
+        label(RELEASES, tr!("Release notes", "Ghi chú phát hành"));
+        let (title, detail) = if installing {
+            (
+                tr!("Updating joltmon", "Đang cập nhật joltmon"),
+                tr!(
+                    "Verifying the download before restarting.",
+                    "Đang xác minh trước khi khởi động lại."
+                ),
             )
         } else if s.failed_update {
-            tr!(
-                "Update stopped. Check the release files on GitHub.",
-                "Đã dừng cập nhật. Hãy kiểm tra bản phát hành trên GitHub."
+            (
+                tr!("Update stopped", "Đã dừng cập nhật"),
+                tr!(
+                    "Try again or check the release files on GitHub.",
+                    "Thử lại hoặc xem bản phát hành trên GitHub."
+                ),
             )
         } else if pending {
-            tr!("Checking GitHub Releases…", "Đang kiểm tra GitHub…")
+            (
+                tr!("Checking for updates…", "Đang kiểm tra cập nhật…"),
+                tr!(
+                    "Looking for a new version on GitHub.",
+                    "Đang tìm phiên bản mới trên GitHub."
+                ),
+            )
         } else if matches!(s.result, Some(Report::Failed | Report::Inaccessible)) {
-            tr!(
-                "Couldn’t check for updates. Try again later.",
-                "Chưa thể kiểm tra cập nhật. Hãy thử lại sau."
+            (
+                tr!("Couldn’t check for updates", "Không thể kiểm tra cập nhật"),
+                tr!(
+                    "Check your connection and try again.",
+                    "Kiểm tra kết nối rồi thử lại."
+                ),
             )
         } else if available.is_some() {
-            if notify {
-                tr!(
-                    "Update available. View release notes on GitHub.",
-                    "Có bản cập nhật. Xem ghi chú trên GitHub."
-                )
-            } else if p.skipped() {
+            let detail = if p.skipped() {
                 tr!("You skipped this version.", "Bạn đã bỏ qua phiên bản này.")
-            } else {
+            } else if !notify {
                 tr!(
                     "Reminder set for this version.",
                     "Đã đặt lời nhắc cho phiên bản này."
                 )
-            }
+            } else {
+                match action {
+                    UpdateAction::Restart => tr!(
+                        "Ready to install. joltmon will restart automatically.",
+                        "Sẵn sàng cài đặt. joltmon sẽ tự khởi động lại."
+                    ),
+                    UpdateAction::Installer => tr!(
+                        "Run the installer to update this build manually.",
+                        "Chạy trình cài đặt để cập nhật thủ công."
+                    ),
+                    UpdateAction::Portable if crate::autostart::installed() => tr!(
+                        "To update and restart, exit this copy and open joltmon from Start.",
+                        "Để tự cập nhật, hãy thoát bản này rồi mở joltmon từ menu Start."
+                    ),
+                    UpdateAction::Portable => tr!(
+                        "Exit joltmon before replacing the files with the contents of the ZIP.",
+                        "Thoát joltmon trước khi thay tệp bằng nội dung bản ZIP."
+                    ),
+                }
+            };
+            (tr!("Update available", "Có bản cập nhật"), detail)
         } else {
             match s.result {
-                Some(Report::Current) => tr!("You’re up to date.", "Bạn đang dùng bản mới nhất."),
-                Some(Report::Empty) => tr!(
-                    "No matching releases yet.",
-                    "Chưa có bản phát hành phù hợp."
+                Some(Report::Current) => (
+                    tr!("You’re up to date", "Bạn đang dùng bản mới nhất"),
+                    tr!(
+                        "The latest version is installed.",
+                        "Đã cài phiên bản mới nhất."
+                    ),
                 ),
-                _ => tr!(
-                    "Check for new versions and read release notes on GitHub.",
-                    "Kiểm tra bản mới và xem ghi chú trên GitHub."
+                Some(Report::Empty) => (
+                    tr!("No releases found", "Chưa có bản phát hành"),
+                    tr!("Check again later.", "Vui lòng kiểm tra lại sau."),
+                ),
+                _ => (
+                    tr!("Software updates", "Cập nhật phần mềm"),
+                    tr!(
+                        "Check GitHub for a newer version of joltmon.",
+                        "Tìm phiên bản joltmon mới trên GitHub."
+                    ),
                 ),
             }
         };
-        label(RELEASES, &link);
-        label(MESSAGE, message);
+        if let Some(tag) = available.filter(|_| !pending) {
+            label(MESSAGE, &format!("{title}  ·  {tag}"));
+        } else {
+            label(MESSAGE, title);
+        }
+        label(DETAIL, detail);
     });
 }
 
@@ -463,8 +634,7 @@ fn link_error() -> &'static str {
     )
 }
 
-pub(crate) fn report_temperature() {
-    let owner = crate::POPUP.get();
+pub(crate) fn report_temperature(owner: HWND) {
     if !open_link(owner, TEMPERATURE_REPORT) {
         unsafe {
             let _ = MessageBoxW(
@@ -491,6 +661,21 @@ fn url(id: usize) -> Option<&'static str> {
 }
 
 pub(super) unsafe fn click(id: usize) {
+    if id == INSTALL {
+        let action = UpdateAction::current();
+        if action != UpdateAction::Restart {
+            let target = STATE.with_borrow(|s| {
+                if s.transfer.is_some() || s.pending.is_some() {
+                    return None;
+                }
+                action.download_url(s.policy.available.as_deref()?)
+            });
+            if target.is_some_and(|url| !open_link(WINDOW.get(), &url)) {
+                label(STATUS, link_error());
+            }
+            return;
+        }
+    }
     if id == WELCOME {
         if !crate::overlay::welcome::replay(WINDOW.get()) {
             label(
@@ -544,7 +729,12 @@ pub(super) unsafe fn click(id: usize) {
 pub(super) unsafe fn exercise() {
     assert!(IsWindowVisible(control(HERO)).as_bool());
     let mut version = [0u16; 128];
-    let len = send(HERO, WM_GETTEXT, version.len(), version.as_mut_ptr() as isize) as usize;
+    let len = send(
+        HERO,
+        WM_GETTEXT,
+        version.len(),
+        version.as_mut_ptr() as isize,
+    ) as usize;
     assert_eq!(
         String::from_utf16_lossy(&version[..len]),
         concat!("joltmon v", env!("CARGO_PKG_VERSION"), " · MIT")
@@ -570,6 +760,8 @@ pub(super) unsafe fn exercise() {
     let enabled =
         || windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(control(QUERY)).as_bool();
     assert!(enabled());
+    let has_release = || STATE.with_borrow(|s| s.policy.available.is_some());
+    capture("about-start");
     assert!(!notify() && !has_release());
     assert!(!Policy::load().daily && !Policy::load().beta);
     click(BETA);
@@ -589,6 +781,27 @@ pub(super) unsafe fn exercise() {
     tx.send(Report::Available("v2.1.0".into())).unwrap();
     super::refresh();
     assert!(enabled());
+    assert!(IsWindowVisible(control(INSTALL)).as_bool());
+    assert!(IsWindowVisible(control(QUERY)).as_bool());
+    capture("about");
+    click(INSTALL);
+    assert_eq!(
+        OPENED_LINK.take().as_deref(),
+        Some("https://github.com/joltmon/joltmon/releases/download/v2.1.0/joltmon-portable.zip")
+    );
+    assert!(STATE.with_borrow(|s| s.transfer.is_none()));
+    render_for(UpdateAction::Restart);
+    assert!(primary(INSTALL) && !primary(QUERY));
+    capture("about-installed");
+    let choice = i18n::choice();
+    i18n::set_choice(i18n::Choice::Vi);
+    localize();
+    show_page(true);
+    render_for(UpdateAction::Restart);
+    capture("about-vi");
+    i18n::set_choice(choice);
+    localize();
+    show_page(true);
     let rect = |id| {
         let mut bounds = RECT::default();
         GetWindowRect(control(id), &mut bounds).unwrap();
@@ -596,19 +809,27 @@ pub(super) unsafe fn exercise() {
     };
     let verify_layout = || {
         for (above, below) in [
-            (RELEASES, BETA),
-            (DAILY, SKIP),
-            (LATER, LINE1),
-            (PROFILE, WELCOME),
-            (AUTHOR, STATUS),
+            (HERO, MESSAGE),
+            (DETAIL, RELEASES),
+            (INSTALL, SKIP),
+            (RELEASES, PREFERENCES),
+            (DAILY, LINE1),
+            (LINE1, BETA),
+            (BETA, COMMUNITY),
+            (ISSUES, WELCOME),
+            (WELCOME, LINE3),
+            (LINE3, PROFILE),
         ] {
             assert!(
                 rect(above).bottom <= rect(below).top,
                 "overlapping controls {above} and {below}"
             );
         }
-        assert!(rect(DAILY).right < rect(BETA).left);
-        assert!(rect(SKIP).right < rect(LATER).left);
+        assert!(rect(LATER).right <= rect(SKIP).left);
+        assert!(rect(DETAIL).right < rect(INSTALL).left);
+        assert!(rect(QUERY).right <= rect(RELEASES).left);
+        assert!(rect(RELEASES).right <= rect(LATER).left);
+        assert!(rect(SKIP).right <= rect(HERO).right);
     };
     verify_layout();
     let mut original = RECT::default();
@@ -625,6 +846,9 @@ pub(super) unsafe fn exercise() {
         )
         .unwrap();
     };
+    resize(scale(715), scale(624));
+    verify_layout();
+    capture("about-compact");
     resize(scale(560), scale(360));
     verify_layout();
     resize(
@@ -632,7 +856,7 @@ pub(super) unsafe fn exercise() {
         original.bottom - original.top,
     );
     let mut text = [0u16; 64];
-    let n = GetWindowTextW(control(RELEASES), &mut text) as usize;
+    let n = GetWindowTextW(control(MESSAGE), &mut text) as usize;
     assert!(String::from_utf16_lossy(&text[..n]).contains("v2.1.0"));
     assert!(STATE
         .with_borrow(|s| s.pending.is_none() && matches!(s.result, Some(Report::Available(_)))));
@@ -649,8 +873,8 @@ pub(super) unsafe fn exercise() {
     );
     assert!(IsWindowVisible(control(LATER)).as_bool());
     assert!(
-        !IsWindowVisible(control(INSTALL)).as_bool(),
-        "portable test copy"
+        IsWindowVisible(control(INSTALL)).as_bool(),
+        "portable update stays available after a failed check"
     );
     let (tx, rx) = channel();
     STATE.with_borrow_mut(|s| s.transfer = Some(rx));
@@ -666,6 +890,7 @@ pub(super) unsafe fn exercise() {
     );
     click(LATER);
     assert!(!notify() && !IsWindowVisible(control(LATER)).as_bool());
+    assert!(IsWindowVisible(control(INSTALL)).as_bool());
     click(BETA);
     click(BETA);
     STATE.with_borrow_mut(|s| s.policy.received(&Report::Available("v2.1.0".into())));
@@ -677,8 +902,12 @@ pub(super) unsafe fn exercise() {
     assert!(!notify() && Policy::load().skipped());
     click(BETA);
     STATE.with_borrow_mut(|s| {
-        s.policy.received(&Report::Available("v2.2.0-beta.1".into()));
-        assert!(s.policy.notify(now()), "a different tag has its own notification");
+        s.policy
+            .received(&Report::Available("v2.2.0-beta.1".into()));
+        assert!(
+            s.policy.notify(now()),
+            "a different tag has its own notification"
+        );
     });
     click(SKIP);
     click(BETA);
@@ -691,9 +920,11 @@ pub(super) unsafe fn exercise() {
     assert!(notify());
     click(BETA);
     STATE.with_borrow_mut(|s| {
-        s.policy.received(&Report::Available("v2.2.0-beta.1".into()));
+        s.policy
+            .received(&Report::Available("v2.2.0-beta.1".into()));
         assert!(s.policy.skipped());
-        s.policy.received(&Report::Available("v2.2.0-BETA.1".into()));
+        s.policy
+            .received(&Report::Available("v2.2.0-BETA.1".into()));
         assert!(s.policy.notify(now()), "release tags are case-sensitive");
     });
     click(BETA);
@@ -728,4 +959,21 @@ pub(super) unsafe fn exercise() {
     assert!(!notify() && Policy::load().available.is_none());
     STATE.replace(State::default());
     render();
+    assert!(primary(QUERY) && !IsWindowVisible(control(INSTALL)).as_bool());
+}
+
+#[test]
+fn manual_downloads_require_a_valid_release_tag() {
+    assert_eq!(
+        UpdateAction::Installer
+            .download_url("v1.2.0-beta.1")
+            .as_deref(),
+        Some("https://github.com/joltmon/joltmon/releases/download/v1.2.0-beta.1/joltmon.exe")
+    );
+    for action in [UpdateAction::Installer, UpdateAction::Portable] {
+        for bad in ["", "../latest", "v1.2.3/foo", "v1.2.3?asset=other"] {
+            assert!(action.download_url(bad).is_none());
+        }
+    }
+    assert!(UpdateAction::Restart.download_url("v1.2.3").is_none());
 }

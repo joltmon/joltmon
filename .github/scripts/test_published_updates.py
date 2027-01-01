@@ -151,7 +151,10 @@ def check_offer(settings, tag, expected_tag):
     if expected_tag is None:
         if "up to date" not in status:
             raise RuntimeError("Expected the release to report up to date")
-    elif "Update available" not in status or link != f"View {expected_tag}":
+    elif "Update available" not in status or not (
+        link == f"View {expected_tag}"
+        or (link == "Release notes" and status.split("·")[-1].strip() == expected_tag)
+    ):
         raise RuntimeError(f"Expected an offer for {expected_tag}")
 
 

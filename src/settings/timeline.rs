@@ -12,7 +12,7 @@ pub(super) const DAYS: usize = 702;
 const RETENTION: [u32; 4] = [1, 7, 15, 30];
 const PAUSE: usize = 703;
 pub(super) const CLEAR: usize = 704;
-const METRIC: usize = 705;
+pub(super) const METRIC: usize = 705;
 const RANGE: usize = 706;
 const PREV: usize = 707;
 const NEXT: usize = 708;
@@ -577,7 +577,13 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
         let mut hover = None;
         let mut prev = None;
         let archive_cutoff = history::now() - DAY;
-        let tint = crate::gdi::blend(p.accent, p.panel, 0.32);
+        let series = match r.query.metric {
+            1 => p.gpu,
+            2 => p.ram,
+            3 => p.vram,
+            _ => p.accent,
+        };
+        let tint = crate::gdi::blend(series, p.panel, 0.22);
         let thick = scale(2);
         for a in &r.points {
             let px = x(a.at).min(right - thick);
@@ -600,7 +606,7 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
             }
             prev = Some((a.last_session, a.at + step * 2));
             c.fill(px, py, width, bottom - py, tint);
-            c.fill(px, py, width, thick, p.accent);
+            c.fill(px, py, width, thick, series);
             c.fill(px, y(display(a.peak)), width, thick, p.warn);
         }
         crate::with_monitor(|m| {
@@ -645,7 +651,7 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
             right - c.measure(&high).0 - scale(20),
             legend_y,
             &format!("{}  {}", tr!("Average", "Trung bình"), value(avg)),
-            p.accent,
+            series,
         );
         c.text(left, bottom + scale(10), &local(r.start), p.dim);
         c.text_right(right, bottom + scale(10), &local(r.end), p.dim);
@@ -665,41 +671,8 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT) {
 
 #[cfg(test)]
 pub(super) unsafe fn exercise() {
-    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::Graphics::Gdi::UpdateWindow;
     assert!(std::env::var_os("joltmon_ISOLATED_CHILD").is_some());
-    let capture = |name: &str| {
-        let Some(dest) = std::env::var_os("JOLTMON_CAPTURE") else {
-            return;
-        };
-        let mut rect = RECT::default();
-        GetClientRect(WINDOW.get(), &mut rect).unwrap();
-        let mut layer = crate::gdi::Layer::new(rect.right, rect.bottom).unwrap();
-        let dc = layer.canvas().test_dc();
-        SendMessageW(
-            WINDOW.get(),
-            WM_ERASEBKGND,
-            Some(WPARAM(dc.0 as usize)),
-            None,
-        );
-        let mut outer = RECT::default();
-        GetWindowRect(WINDOW.get(), &mut outer).unwrap();
-        let mut origin = POINT::default();
-        let _ = ClientToScreen(WINDOW.get(), &mut origin);
-        let _ = SetViewportOrgEx(dc, outer.left - origin.x, outer.top - origin.y, None);
-        SendMessageW(
-            WINDOW.get(),
-            WM_PRINT,
-            Some(WPARAM(dc.0 as usize)),
-            Some(LPARAM((PRF_CLIENT | PRF_CHILDREN) as isize)),
-        );
-        let mut bytes = Vec::new();
-        for p in layer.pixels().unwrap() {
-            bytes.extend_from_slice(&p.to_le_bytes());
-        }
-        let file = std::path::PathBuf::from(dest)
-            .join(format!("{name}-{}-{}.bgra", rect.right, rect.bottom));
-        std::fs::write(file, bytes).unwrap();
-    };
     capture("general");
     show_history();
     assert_eq!(page(), HISTORY);

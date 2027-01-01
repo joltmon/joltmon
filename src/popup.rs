@@ -52,10 +52,18 @@ pub unsafe fn create(hinst: HINSTANCE) -> Result<HWND> {
     };
     RegisterClassExW(&wc);
     let hwnd = CreateWindowExW(
-        if DEV { WS_EX_APPWINDOW } else { WS_EX_TOPMOST | WS_EX_TOOLWINDOW },
+        if DEV {
+            WS_EX_APPWINDOW
+        } else {
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        },
         CLASS,
         crate::identity::NAME,
-        if DEV { WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX } else { WS_POPUP },
+        if DEV {
+            WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+        } else {
+            WS_POPUP
+        },
         0,
         0,
         10,
@@ -123,7 +131,9 @@ unsafe fn open_bar(p: HWND, bar: HWND) {
 
 /// Close if open (the menu hangs off this window, so it must not stay on top of it).
 pub fn close() {
-    if DEV { return; }
+    if DEV {
+        return;
+    }
     let p = POPUP.get();
     unsafe {
         if IsWindowVisible(p).as_bool() {
@@ -188,8 +198,8 @@ fn scroll_geometry(height: i32, s: f32) -> (i32, i32, i32) {
         .max(px(22., s))
         .min(track);
     let travel = (track - thumb).max(1);
-    let y = top
-        + (travel as f32 * OFFSET.get() as f32 / MAX_SCROLL.get().max(1) as f32).round() as i32;
+    let y =
+        top + (travel as f32 * OFFSET.get() as f32 / MAX_SCROLL.get().max(1) as f32).round() as i32;
     (y, thumb, travel)
 }
 
@@ -285,7 +295,11 @@ impl LayoutKey {
             recorder: !details && features::enabled(features::RECORDER),
             events: m.recorder.events().len(),
             selected_event: sensors::selected_event().and_then(|id| {
-                m.recorder.events().iter().take(3).find(|e| e.id == id)
+                m.recorder
+                    .events()
+                    .iter()
+                    .take(3)
+                    .find(|e| e.id == id)
                     .map(|e| (id, e.contributors(3).len()))
             }),
             temperature_report: !details && m.sensors.temperature_report_available(),
@@ -412,7 +426,11 @@ unsafe fn place_preview(p: HWND) {
     let s = dpi as f32 / 96.;
     let mut frame = RECT::default();
     let _ = AdjustWindowRectExForDpi(
-        &mut frame, WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, false, WS_EX_APPWINDOW, dpi,
+        &mut frame,
+        WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        false,
+        WS_EX_APPWINDOW,
+        dpi,
     );
     let border = frame.right - frame.left;
     let chrome = frame.bottom - frame.top;
@@ -426,9 +444,15 @@ unsafe fn place_preview(p: HWND) {
     let mut r = RECT::default();
     let _ = GetWindowRect(p, &mut r);
     let (x, y) = if IsWindowVisible(p).as_bool() {
-        (r.left.max(work.left).min(work.right - w), r.top.max(work.top).min(work.bottom - h))
+        (
+            r.left.max(work.left).min(work.right - w),
+            r.top.max(work.top).min(work.bottom - h),
+        )
     } else {
-        ((work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2)
+        (
+            (work.left + work.right - w) / 2,
+            (work.top + work.bottom - h) / 2,
+        )
     };
     if (r.left, r.top, r.right - r.left, r.bottom - r.top) != (x, y, w, h) {
         let _ = SetWindowPos(p, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
@@ -459,7 +483,7 @@ fn draw(c: &Canvas, s: f32, m: &Monitor) -> i32 {
 
 fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i32 {
     let profile = overlay::profile(ANCHOR.get());
-    let colors = Palette::resolve(profile);
+    let colors = Palette::surface(profile);
     let snap = &m.snap;
     c.fill(0, 0, c.w, c.h, colors.bg);
     let pad = px(PAD, s);
@@ -482,15 +506,15 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
     let cpu = if snap.utility {
         tr!("CPU · Utility", "CPU · Hiệu năng")
     } else {
-        tr!("CPU · Busy", "CPU · Bận")
+        "CPU"
     };
     let cpu_top = d.y;
     d.load_header(
+        Section::Cpu,
         cpu,
         snap.cpu,
         snap.cpu_pending,
         profile.limits[0],
-        colors.text,
     );
     let ghz = if snap.cpu_mhz > 0.0 {
         format!("{:.2} GHz", snap.cpu_mhz / 1000.0)
@@ -515,7 +539,7 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
         (Some(p), false) => format!("{p:.0}% {}", tr!("of nominal", "so với danh định")),
         _ => "—".into(),
     };
-    d.line(tr!("CPU performance", "Hiệu năng CPU"), &perf);
+    d.line(tr!("Performance", "Hiệu năng"), &perf);
     d.spark(&m.cpu_hist, colors.accent, None);
     if !snap.cores.is_empty() {
         d.cores(&snap.cores);
@@ -530,11 +554,11 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
         };
         let gpu_top = d.y;
         d.load_header(
+            Section::Gpu,
             &title,
             g.util,
             snap.gpu_pending,
             profile.limits[1],
-            colors.gpu,
         );
         d.line(&g.name, "");
         let vram = g.vram_pct();
@@ -547,7 +571,7 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
         d.line(&label, &capacity(g.vram_used, Some(g.vram_total)));
         let color = match level {
             Some(level) if level > 0 => colors.load_color(level),
-            _ => colors.vram,
+            _ => colors.gpu,
         };
         d.thin_bar(vram, color);
         d.line(
@@ -565,7 +589,13 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
     }
     let ram_top = d.y;
     d.divider();
-    d.load_header("RAM", snap.ram_pct(), false, profile.limits[3], colors.ram);
+    d.load_header(
+        Section::Ram,
+        "RAM",
+        snap.ram_pct(),
+        false,
+        profile.limits[3],
+    );
     d.line(
         tr!("In use", "Đang dùng"),
         &capacity(snap.ram.map(|v| v.0), snap.ram.map(|v| v.1)),
@@ -592,19 +622,14 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
         d.divider();
     }
     let sensors = crate::features::enabled(crate::features::SENSORS);
-    let heading = if sensors {
-        tr!("System & hardware", "Hệ thống và phần cứng")
-    } else {
-        tr!("System", "Hệ thống")
-    };
-    d.header(heading, "", colors.text);
+    d.section(Section::Symbol("\u{e770}"), tr!("System", "Hệ thống"), 0);
     d.line(
         tr!("Processes", "Tiến trình"),
         &snap
             .processes
             .map_or_else(|| "—".into(), |n| thousands(n as u64)),
     );
-    d.line(tr!("Up time", "Thời gian chạy"), &uptime(snap.uptime_s));
+    d.line(tr!("Uptime", "Thời gian chạy"), &uptime(snap.uptime_s));
     if let Some((used, limit)) = snap.commit {
         let percent = if limit > 0 {
             used as f64 / limit as f64 * 100.0
@@ -645,8 +670,7 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
         d.divider();
         let network = tr!("Network", "Mạng");
         d.c.font(&d.title);
-        d.c.text(d.x, d.y + d.p(5.), network, colors.text);
-        let space = d.w - d.c.measure(network).0 - d.p(12.);
+        let space = d.w - d.c.measure(network).0 - d.p(40.);
         d.c.font(&d.body);
         let w = d.c.measure(m.network.name()).0.min(space);
         d.c.text_fit(
@@ -657,12 +681,14 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
             m.network.name(),
             colors.dim,
         );
-        d.y += d.p(28.);
+        d.section(Section::Symbol("\u{e701}"), network, w);
         d.line(tr!("↑ Upload", "↑ Tải lên"), &m.network.rate(true));
         d.line(tr!("↓ Download", "↓ Tải xuống"), &m.network.rate(false));
     }
     sensors::recorder_summary(&mut d, m);
-    d.y += d.p(6.);
+    if sensors::has_details(m) {
+        d.divider();
+    }
     let more_y = d.y;
     if sensors::has_details(m) {
         d.y += d.p(30.);
@@ -692,6 +718,16 @@ fn draw_with_limit(c: &Canvas, s: f32, m: &Monitor, available_height: i32) -> i3
 }
 
 /// Line-by-line drawing cursor within a column.
+enum Section {
+    Cpu,
+    Gpu,
+    Ram,
+    Temperature,
+    Symbol(&'static str),
+}
+
+const ROW_HEIGHT: f32 = 21.;
+
 struct Doc<'a> {
     c: &'a Canvas,
     colors: Palette,
@@ -700,6 +736,7 @@ struct Doc<'a> {
     y: i32,
     w: i32,
     title: Font,
+    icons: Font,
     big: Font,
     body: Font,
 }
@@ -713,9 +750,10 @@ impl<'a> Doc<'a> {
             x: pad,
             y: pad,
             w,
-            title: Font::new(px(14.0, s), 700),
+            title: Font::new(px(15.0, s), 600),
+            icons: Font::with_face(px(17., s), 400, "Segoe MDL2 Assets"),
             big: Font::new(px(20.0, s), 700),
-            body: Font::new(px(12.5, s), 400),
+            body: Font::new(px(13.5, s), 400),
         }
     }
 
@@ -725,51 +763,119 @@ impl<'a> Doc<'a> {
 
     fn load_header(
         &mut self,
+        icon: Section,
         label: &str,
         value: Option<f32>,
         pending: bool,
         limits: overlay::displays::Limits,
-        normal: COLORREF,
     ) {
         let (text, level) = status(value, pending, limits);
         let color = match level {
             None => self.colors.dim,
-            Some(0) => normal,
             Some(level) => self.colors.load_color(level),
         };
-        self.header(label, &text, color);
+        self.header(icon, label, &text, color);
     }
 
-    fn header(&mut self, label: &str, value: &str, color: COLORREF) {
-        self.c.font(&self.title);
-        self.c
-            .text(self.x, self.y + self.p(5.0), label, self.colors.text);
+    fn header(&mut self, icon: Section, label: &str, value: &str, color: COLORREF) {
         self.c.font(&self.big);
+        let w = self.c.measure(value).0;
         self.c.text_right(self.x + self.w, self.y, value, color);
-        self.y += self.p(30.0);
+        self.section(icon, label, w);
+    }
+
+    fn section(&mut self, icon: Section, label: &str, reserved: i32) {
+        let tint = match icon {
+            Section::Gpu => self.colors.gpu,
+            Section::Ram => self.colors.ram,
+            _ => self.colors.accent,
+        };
+        let x = self.x;
+        let y = self.y + self.p(4.);
+        let block = |l, t, r, b, color| {
+            self.c.fill(
+                x + self.p(l),
+                y + self.p(t),
+                self.p(r) - self.p(l),
+                self.p(b) - self.p(t),
+                color,
+            );
+        };
+        match icon {
+            Section::Cpu => {
+                for n in [4., 8., 12.] {
+                    block(n, 0., n + 2., 18., tint);
+                    block(0., n, 18., n + 2., tint);
+                }
+                block(2., 2., 16., 16., tint);
+                block(4., 4., 14., 14., self.colors.bg);
+            }
+            Section::Ram => {
+                block(0., 3., 19., 15., tint);
+                block(1., 4., 18., 13., self.colors.bg);
+                for n in [3., 8., 13.] {
+                    block(n, 6., n + 3., 11., tint);
+                }
+                block(9., 13., 10., 15., self.colors.bg);
+            }
+            Section::Temperature => {
+                block(7., 1., 12., 14., tint);
+                block(8., 2., 11., 10., self.colors.bg);
+                let circle = |inset, color| {
+                    self.c.rounded(
+                        RECT {
+                            left: x + self.p(5.) + inset,
+                            top: y + self.p(9.) + inset,
+                            right: x + self.p(14.) - inset,
+                            bottom: y + self.p(18.) - inset,
+                        },
+                        self.p(5.),
+                        color,
+                    );
+                };
+                circle(0, tint);
+                circle(self.p(2.), self.colors.bg);
+                block(9., 6., 10., 15., tint);
+            }
+            Section::Gpu => self.symbol("\u{e7f4}", tint),
+            Section::Symbol(glyph) => self.symbol(glyph, tint),
+        }
+        self.c.font(&self.title);
+        let indent = self.p(26.);
+        self.c.text_fit(
+            x + indent,
+            y,
+            self.w - reserved - indent - self.p(6.),
+            self.p(22.),
+            label,
+            self.colors.text,
+        );
+        self.y += self.p(30.);
+    }
+
+    fn symbol(&self, glyph: &str, color: COLORREF) {
+        self.c.font(&self.icons);
+        self.c.text(self.x, self.y + self.p(5.), glyph, color);
     }
 
     /// Dim label on the left, bright value on the right.
     fn line(&mut self, left: &str, right: &str) {
         self.c.font(&self.body);
-        let rw = if right.is_empty() {
-            0
+        let gap = self.p(8.);
+        let rw = self.c.measure(right).0.min(self.w - self.p(76.));
+        let lw = if right.is_empty() {
+            self.w
         } else {
-            self.c.measure(right).0 + self.p(8.0)
+            self.w - rw - gap
         };
-        self.c.text_fit(
-            self.x,
-            self.y,
-            self.w - rw,
-            self.p(18.0),
-            left,
-            self.colors.dim,
-        );
+        let h = self.p(ROW_HEIGHT);
+        self.c
+            .text_fit(self.x, self.y, lw, h, left, self.colors.dim);
         if !right.is_empty() {
             self.c
-                .text_right(self.x + self.w, self.y, right, self.colors.text);
+                .text_fit(self.x + self.w - rw, self.y, rw, h, right, self.colors.text);
         }
-        self.y += self.p(19.0);
+        self.y += h;
     }
 
     fn thin_bar(&mut self, v: Option<f32>, color: COLORREF) {
@@ -786,14 +892,19 @@ impl<'a> Doc<'a> {
 
     fn spark(&mut self, data: &Ring, color: COLORREF, second: Option<(&Ring, COLORREF)>) {
         let (y, h) = (self.y + self.p(6.0), self.p(36.0));
-        self.c.fill(self.x, y, self.w, h, self.colors.panel);
+        let surface = if self.colors.contrast {
+            self.colors.bg
+        } else {
+            blend(color, self.colors.bg, 0.035)
+        };
+        self.c.fill(self.x, y, self.w, h, surface);
         let thick = self.p(1.5);
         let bounds = (self.x, y, self.w, h);
         self.c.spark(
             bounds,
             data,
             color,
-            Some(blend(color, self.colors.panel, 0.22)),
+            Some(blend(color, surface, 0.17)),
             thick,
         );
         if let Some((d2, c2)) = second {
@@ -1009,6 +1120,63 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     LRESULT(0)
+}
+
+/// Only called on the isolated test desktop with a fresh profile.
+#[cfg(test)]
+pub(crate) fn preview_monitor() -> Monitor {
+    let mut m = Monitor::new();
+    m.cpu_name = "Desktop processor".into();
+    m.snap.cpu = Some(18.);
+    m.snap.cpu_mhz = 3700.;
+    m.snap.cpu_perf = Some(95.);
+    m.snap.gpus = vec![crate::metrics::GpuStat {
+        name: "Discrete graphics".into(),
+        util: Some(11.),
+        vram_used: Some(2 << 30),
+        vram_total: 8 << 30,
+        shared_used: Some(1 << 29),
+        ..Default::default()
+    }];
+    m.snap.main_gpu = Some(0);
+    m.snap.ram = Some((14 << 30, 24 << 30));
+    m.snap.processes = Some(125);
+    m.snap.uptime_s = 13223;
+    m.snap.commit = Some((21 << 30, 42 << 30));
+    m.snap.disk.active = Some(1.4);
+    m.gpu_hist = vec![Ring::new()];
+    m.vram_hist = vec![Ring::new()];
+    for i in 0..60 {
+        let wave = (i as f32 / 3.).sin() * 4.;
+        let spike = (7. - (i as f32 - 37.).abs()).max(0.);
+        m.cpu_hist
+            .push_back(18. + wave + spike * 6. + (i % 5) as f32);
+        m.ram_hist.push_back(52. + i as f32 / 10. + spike * 2.);
+        m.gpu_hist[0].push_back(11. + wave + spike * 4.);
+        m.vram_hist[0].push_back(25. + spike);
+    }
+    m.network.fixture();
+    m.sensors.fixture();
+    m
+}
+
+#[cfg(test)]
+pub(crate) fn capture_dashboard() {
+    let Some(dest) = std::env::var_os("JOLTMON_CAPTURE") else {
+        return;
+    };
+    let m = preview_monitor();
+    for (w, s) in [(664, 1.), (415, 1.25), (830, 1.25), (996, 1.5)] {
+        let h = draw(&Canvas::new(w, 1), s, &m);
+        let mut layer = crate::gdi::Layer::new(w, h).unwrap();
+        assert_eq!(draw(layer.canvas(), s, &m), h);
+        let mut bytes = Vec::new();
+        for p in layer.pixels().unwrap() {
+            bytes.extend_from_slice(&p.to_le_bytes());
+        }
+        let path = std::path::PathBuf::from(&dest).join(format!("dashboard-{w}-{h}.bgra"));
+        std::fs::write(path, bytes).unwrap();
+    }
 }
 
 #[cfg(test)]

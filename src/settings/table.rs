@@ -18,14 +18,14 @@ fn format_metric(index: usize, v: Option<f64>) -> String {
 }
 pub(super) fn columns() -> [(&'static str, i32, bool); 9] {
     [
-        (tr!("App", "Ứng dụng"), 200, false),
-        (tr!("Count", "Số lượng"), 78, true),
-        ("CPU", 60, true),
-        ("RAM MiB", 82, true),
-        (tr!("Read KiB/s", "Đọc KiB/s"), 92, true),
-        (tr!("Write KiB/s", "Ghi KiB/s"), 92, true),
-        ("GPU", 58, true),
-        ("VRAM MiB", 76, true),
+        (tr!("App", "Ứng dụng"), 156, false),
+        (tr!("Count", "Số lượng"), 74, true),
+        ("CPU", 64, true),
+        ("RAM MiB", 86, true),
+        (tr!("Read KiB/s", "Đọc KiB/s"), 96, true),
+        (tr!("Write KiB/s", "Ghi KiB/s"), 98, true),
+        ("GPU", 64, true),
+        ("VRAM MiB", 96, true),
         (tr!("Status", "Trạng thái"), 108, false),
     ]
 }

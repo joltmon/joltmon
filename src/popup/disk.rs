@@ -1,5 +1,5 @@
 //! Only query the fixed C: volume while the dashboard is visible.
-use super::{gb, pct, Doc};
+use super::{gb, pct, Doc, Section, ROW_HEIGHT};
 use std::cell::Cell;
 use windows::{
     core::{w, PCWSTR},
@@ -83,14 +83,19 @@ pub(super) fn sampled() -> bool {
 pub(super) fn draw(d: &mut Doc) {
     let label = tr!("Disk (C:)", "Ổ đĩa (C:)");
     let Some(space) = SAMPLE.get().and_then(|s| s.space) else {
-        d.header(label, "—", d.colors.dim);
+        d.header(Section::Symbol("\u{eda2}"), label, "—", d.colors.dim);
         d.line(tr!("Space unavailable", "Không có dữ liệu dung lượng"), "");
         // Keep the buttons stationary if the next read succeeds.
-        d.y += d.p(19.) + d.p(14.);
+        d.y += d.p(ROW_HEIGHT) + d.p(14.);
         return;
     };
     let color = d.colors.vram;
-    d.header(label, &pct(space.percent()), color);
+    d.header(
+        Section::Symbol("\u{eda2}"),
+        label,
+        &pct(space.percent()),
+        color,
+    );
     d.line(
         tr!("In use", "Đang dùng"),
         &format!("{} / {} GiB", gb(space.used()), gb(space.total)),

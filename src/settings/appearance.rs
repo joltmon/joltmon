@@ -23,13 +23,7 @@ pub(super) fn brand_width(width: i32) -> i32 {
     }
 }
 pub(super) unsafe fn apply() {
-    let mut p = Palette::resolve(Profile::load());
-    // Use a soft neutral surface on standard themes. Preserve navy and contrast.
-    if !p.contrast && p.bg == rgb(0, 0, 0) {
-        p.bg = rgb(22, 24, 29);
-        p.panel = rgb(35, 38, 45);
-        p.divider = rgb(59, 63, 73);
-    }
+    let p = Palette::surface(Profile::load());
     COLORS.set(p);
     let dark = i32::from(p.bg.0 & 255 < 128);
     let _ = DwmSetWindowAttribute(
@@ -53,21 +47,34 @@ pub(super) unsafe fn background(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
     let dc = HDC(w.0 as _);
     let brush = GetStockObject(DC_BRUSH);
     let field = matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX);
-    let bg = if field { p.panel } else { p.bg };
+    let id = if msg == WM_ERASEBKGND {
+        0
+    } else {
+        GetDlgCtrlID(HWND(l.0 as _)) as usize
+    };
+    let bg = if field {
+        p.panel
+    } else if about::on_banner(id) {
+        about::banner_color()
+    } else {
+        p.bg
+    };
     SetDCBrushColor(dc, bg);
     if msg == WM_ERASEBKGND {
         let mut r = RECT::default();
         let _ = GetClientRect(h, &mut r);
         FillRect(dc, &r, HBRUSH(brush.0));
+        let offset = viewport::offset();
         if brand_width(r.right) > 0 {
             let c = Canvas::new(scale(164), scale(64));
             c.fill(0, 0, c.w, c.h, p.bg);
-            c.app_icon(scale(24), scale(20), scale(32));
+            c.app_icon(scale(24), scale(18), scale(30));
             let title = Font::new(scale(21), 600);
             c.font(&title);
-            c.text(scale(65), scale(21), "joltmon", p.text);
+            c.text(scale(63), scale(18), "joltmon", p.text);
+            c.fill(scale(151), scale(19), 1, scale(27), p.divider);
             c.release_font();
-            c.blit(dc);
+            c.blit_at(dc, -offset.x, -offset.y);
         }
         SetDCBrushColor(dc, p.divider);
         FillRect(
@@ -75,18 +82,53 @@ pub(super) unsafe fn background(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRES
             &RECT {
                 left: scale(24),
                 right: r.right - scale(24),
-                top: scale(65),
-                bottom: scale(65) + 1,
+                top: scale(65) - offset.y,
+                bottom: scale(65) - offset.y + 1,
             },
             HBRUSH(brush.0),
         );
+        // Anchor rules to their actual controls, including scrolled and
+        // expanded layouts, rather than duplicating the page geometry.
+        for (id, gap) in [
+            (CHECK + 8, 7),
+            (preferences::START, 7),
+            (preferences::TEMPERATURE_GROUP, 12),
+            (CHECK + 2, 9),
+            (timeline::METRIC, 11),
+        ] {
+            let h = control(id);
+            if !IsWindowVisible(h).as_bool() {
+                continue;
+            }
+            let mut bounds = RECT::default();
+            let _ = GetWindowRect(h, &mut bounds);
+            let mut point = POINT {
+                x: bounds.left,
+                y: bounds.top,
+            };
+            let _ = ScreenToClient(WINDOW.get(), &mut point);
+            let top = point.y - scale(gap);
+            let rule = RECT {
+                left: scale(24) - offset.x,
+                right: r.right - scale(24),
+                top,
+                bottom: top + 1,
+            };
+            FillRect(dc, &rule, HBRUSH(brush.0));
+        }
+        if IsWindowVisible(control(about::HERO)).as_bool() {
+            about::background(dc);
+        }
         return LRESULT(1);
     }
-    let id = GetDlgCtrlID(HWND(l.0 as _)) as usize;
     SetBkColor(dc, bg);
     SetTextColor(
         dc,
-        if matches!(id, INFO | STATUS) || (NOTE..NOTE + OPTIONS.len()).contains(&id) {
+        if matches!(id, INFO | STATUS)
+            || about::muted(id)
+            || preferences::muted(id)
+            || (NOTE..NOTE + OPTIONS.len()).contains(&id)
+        {
             p.dim
         } else {
             p.text
@@ -112,6 +154,26 @@ fn rect(c: &Canvas, i: i32) -> RECT {
         bottom: c.h - i,
     }
 }
+pub(super) unsafe fn cues(h: HWND) -> bool {
+    SendMessageW(h, WM_QUERYUISTATE, None, None).0 & UISF_HIDEACCEL as isize == 0
+}
+
+#[test]
+fn captions_interpret_shortcuts_and_keep_literal_ampersands() {
+    let c = Canvas::new(240, 36);
+    let font = Font::new(15, 600);
+    c.font(&font);
+    for (raw, visible) in [
+        ("Send &feedback", "Send feedback"),
+        ("&Report an issue", "Report an issue"),
+        ("A && B", "A & B"),
+        ("Gửi gó&p ý", "Gửi góp ý"),
+    ] {
+        assert_eq!(c.caption_width(raw), c.measure(visible).0);
+    }
+    c.release_font();
+}
+
 pub(super) unsafe fn paint_button(c: &Canvas, item: &NMCUSTOMDRAW, focused: bool) {
     let p = palette();
     let h = item.hdr.hwndFrom;
@@ -122,11 +184,35 @@ pub(super) unsafe fn paint_button(c: &Canvas, item: &NMCUSTOMDRAW, focused: bool
         GetWindowLongW(h, GWL_STYLE) & 15,
         BS_CHECKBOX | BS_AUTOCHECKBOX
     );
-    let font = Font::new(scale(15), if checked && id >= 500 { 400 } else { 600 });
+    let primary = about::primary(id) || id == preferences::SAVE;
+    let link = !primary
+        && (about::link(id)
+            || matches!(
+                id,
+                preferences::ADVANCED | preferences::LIMITS | preferences::REPORT
+            ));
+    let base = if about::on_banner(id) {
+        about::banner_color()
+    } else {
+        p.bg
+    };
+    c.fill(0, 0, c.w, c.h, base);
+    let font = Font::new(
+        scale(if link { 14 } else { 15 }),
+        if link || (checked && id >= 500) {
+            400
+        } else {
+            600
+        },
+    );
     c.font(&font);
-    let text = caption(h).replace("&&", "&");
+    let text = caption(h);
     let ink = if !enabled {
         p.dim
+    } else if primary {
+        p.bg
+    } else if link {
+        p.accent
     } else if id == timeline::CLEAR {
         p.hot
     } else {
@@ -142,9 +228,14 @@ pub(super) unsafe fn paint_button(c: &Canvas, item: &NMCUSTOMDRAW, focused: bool
         }
         let compact = c.w < scale(180);
         let r = scale(if compact { 8 } else { 9 });
-        let x = scale(3);
         let y = c.h / 2;
         let w = if compact { r * 3 + scale(3) } else { 4 * r };
+        let trailing = about::switch(id);
+        let x = if trailing {
+            c.w - w - scale(5)
+        } else {
+            scale(3)
+        };
         let track = if !enabled {
             p.track
         } else if on {
@@ -186,31 +277,187 @@ pub(super) unsafe fn paint_button(c: &Canvas, item: &NMCUSTOMDRAW, focused: bool
             k,
             if on { p.bg } else { track },
         );
-        let left = x + w + scale(8);
-        c.text_fit(
-            left,
-            (c.h - c.measure(&text).1) / 2,
-            c.w - left,
-            c.h,
-            &text,
-            ink,
-        );
+        let left = if trailing { scale(3) } else { x + w + scale(8) };
+        let right = if trailing { x - scale(8) } else { c.w };
+        c.caption(left, right - left, &text, ink, cues(h));
     } else {
-        c.rounded(rect(c, 0), radius, edge);
-        let fill = if item.uItemState.contains(CDIS_SELECTED) {
-            p.track
-        } else if hot {
-            blend(p.accent, p.panel, 0.12)
+        let pressed = item.uItemState.contains(CDIS_SELECTED);
+        if !link || hot || focused || pressed {
+            let fill = if primary && enabled {
+                blend(
+                    p.text,
+                    p.accent,
+                    if pressed {
+                        0.25
+                    } else if hot {
+                        0.12
+                    } else {
+                        0.0
+                    },
+                )
+            } else if pressed {
+                p.track
+            } else if hot {
+                blend(p.accent, base, 0.10)
+            } else if link {
+                base
+            } else if enabled {
+                p.bg
+            } else {
+                p.panel
+            };
+            let border = if focused {
+                p.text
+            } else if link || primary {
+                fill
+            } else {
+                edge
+            };
+            c.rounded(rect(c, 0), radius, border);
+            let inset = if focused { scale(2) } else { 1 };
+            if focused && primary {
+                c.rounded(rect(c, inset), radius, p.bg);
+            }
+            c.rounded(rect(c, inset + i32::from(focused && primary)), radius, fill);
+        }
+        let glyph = if id == preferences::REPORT {
+            Some("\u{e8a7}")
         } else {
-            p.panel
+            about::glyph(id)
         };
-        c.rounded(rect(c, if focused { scale(2) } else { 1 }), radius, fill);
-        let x = ((c.w - c.measure(&text).0) / 2).max(scale(4));
-        c.text_fit(x, (c.h - c.measure(&text).1) / 2, c.w - x, c.h, &text, ink);
+        let w = c.caption_width(&text);
+        let icon_space = if glyph.is_some() && w + scale(30) < c.w {
+            scale(23)
+        } else {
+            0
+        };
+        let mut x = if link {
+            scale(6)
+        } else {
+            ((c.w - w - icon_space) / 2).max(scale(4))
+        };
+        if let Some(glyph) = glyph.filter(|_| icon_space > 0) {
+            let icon = Font::with_face(scale(15), 400, "Segoe MDL2 Assets");
+            c.font(&icon);
+            c.text(
+                x,
+                (c.h - c.measure(glyph).1) / 2,
+                glyph,
+                if enabled { p.accent } else { ink },
+            );
+            c.font(&font);
+            x += icon_space;
+        }
+        c.caption(x, c.w - x - scale(2), &text, ink, cues(h));
     }
     c.release_font();
 }
+// The list's header sends custom draw to the list, not the settings window.
+// Let the native header keep its sorting, sizing and keyboard behavior.
+unsafe extern "system" fn list(
+    h: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    if msg == WM_NOTIFY && l.0 != 0 && !crate::overlay::skin::system_contrast() {
+        let hdr = &*(l.0 as *const NMHDR);
+        if hdr.code == NM_CUSTOMDRAW && hdr.hwndFrom.0 as isize == send(LIST, LVM_GETHEADER, 0, 0) {
+            return list_header(&*(l.0 as *const NMCUSTOMDRAW));
+        }
+    }
+    DefSubclassProc(h, msg, w, l)
+}
+
+unsafe fn list_header(item: &NMCUSTOMDRAW) -> LRESULT {
+    let p = palette();
+    if item.dwDrawStage == CDDS_PREPAINT {
+        return LRESULT((CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize);
+    }
+    if item.dwDrawStage == CDDS_POSTPAINT {
+        // The header paints a native filler beyond the final column when the
+        // scrollbar disappears. Match the rest of the header in dark themes.
+        let mut last = RECT::default();
+        if SendMessageW(
+            item.hdr.hwndFrom,
+            HDM_GETITEMRECT,
+            Some(WPARAM(columns().len() - 1)),
+            Some(LPARAM(&mut last as *mut _ as isize)),
+        )
+        .0 != 0
+            && last.right < item.rc.right
+        {
+            let rest = RECT {
+                left: last.right,
+                ..item.rc
+            };
+            SetDCBrushColor(item.hdc, p.bg);
+            FillRect(item.hdc, &rest, HBRUSH(GetStockObject(DC_BRUSH).0));
+        }
+        return LRESULT(0);
+    }
+    if item.dwDrawStage != CDDS_ITEMPREPAINT || item.rc.right <= item.rc.left {
+        return LRESULT(0);
+    }
+    let mut buf = [0u16; 96];
+    let mut column = HDITEMW {
+        mask: HDI_TEXT | HDI_FORMAT,
+        pszText: PWSTR(buf.as_mut_ptr()),
+        cchTextMax: buf.len() as i32,
+        ..Default::default()
+    };
+    if SendMessageW(
+        item.hdr.hwndFrom,
+        HDM_GETITEMW,
+        Some(WPARAM(item.dwItemSpec)),
+        Some(LPARAM(&mut column as *mut _ as isize)),
+    )
+    .0 == 0
+    {
+        return LRESULT(0);
+    }
+    let n = buf.iter().position(|&v| v == 0).unwrap_or(buf.len());
+    let text = String::from_utf16_lossy(&buf[..n]);
+    let r = item.rc;
+    let c = Canvas::new(r.right - r.left, r.bottom - r.top);
+    let active = text.ends_with(['↓', '↑']);
+    let hot = item.uItemState.contains(CDIS_HOT);
+    let bg = if active || hot {
+        blend(p.accent, p.bg, 0.11)
+    } else {
+        p.bg
+    };
+    c.fill(0, 0, c.w, c.h, bg);
+    c.fill(0, c.h - 1, c.w, 1, p.divider);
+    c.fill(c.w - 1, 0, 1, c.h, p.divider);
+    let font = Font::new(scale(14), 600);
+    c.font(&font);
+    let pad = scale(6);
+    let (tw, th) = c.measure(&text);
+    let x = if column.fmt.0 & HDF_RIGHT.0 != 0 {
+        (c.w - pad - tw).max(pad)
+    } else {
+        pad
+    };
+    c.text_fit(
+        x,
+        (c.h - th) / 2,
+        c.w - x - pad,
+        c.h,
+        &text,
+        if active { p.accent } else { p.text },
+    );
+    c.release_font();
+    c.blit_at(item.hdc, r.left, r.top);
+    LRESULT(CDRF_SKIPDEFAULT as isize)
+}
+
 pub(super) unsafe fn attach(h: HWND, class: PCWSTR, id: usize) {
+    if id == LIST {
+        let _ = SetWindowSubclass(h, Some(list), id, 0);
+    }
     if class.as_wide() == w!("COMBOBOX").as_wide() || id == timeline::GRAPH {
         let _ = SetWindowSubclass(h, Some(surface), id, 0);
     }
